@@ -7291,3 +7291,56 @@ td.cell-suggest-from, td.cell-suggest-to, .timetable td.cell-suggest-from, .time
 .km-it.km-many { height: auto; }
 .km-it.km-row { flex-direction: row; gap: 0.4em; align-items: baseline; justify-content: center; white-space: nowrap; }
 .km-it.km-many + .km-it { border-top: 0.15mm dashed #94a3b8; }
+
+/* ===== 時間割表の線: 「はっきり」と「細め」をはっきり違うものにする =====
+   以前は差が小さく（0.35mm と 0.18mm）、見出し・昼休み・全校一覧の個別の指定が上書きしていて、切り替えが見えにくかった。
+   線の太さ・色を1か所（--ln-*）で決め、すべての線がそれに従うようにする */
+/* 太さは画面でも差が出るよう px で指定する（0.35mm も 0.1mm も画面では同じ1pxに丸められ、差が消えていた） */
+.ks-sheet.ks-grid-bold { --ln-in: 2px; --ln-c: #1e293b; --ln-out: 3px; --ln-sep: 3px; --ln-head-c: #94a3b8; }
+.ks-sheet.ks-grid-thin { --ln-in: 1px; --ln-c: #c3cbd6; --ln-out: 1px; --ln-sep: 1px; --ln-head-c: #475569; }
+/* 全校一覧はマスが小さいので、線を少し細めに */
+.ks-sheet.km-sheet.ks-grid-bold { --ln-in: 2px; --ln-c: #334155; --ln-sep: 3px; }
+.ks-sheet .ks-table th, .ks-sheet .ks-table td, .ks-sheet .km-table th, .ks-sheet .km-table td { border: var(--ln-in) solid var(--ln-c) !important; }
+.ks-sheet .ks-table thead th, .ks-sheet .km-table thead th { border-color: var(--ln-head-c) !important; }
+.ks-sheet .ks-table { outline: var(--ln-out) solid #0f172a; outline-offset: calc(var(--ln-out) * -0.5); }
+.ks-sheet.ks-grid-thin .ks-table { outline-color: #475569; }
+.ks-sheet .ks-lunch td { border-top: var(--ln-sep) solid var(--ln-c) !important; border-bottom: var(--ln-sep) solid var(--ln-c) !important; border-left-color: var(--ln-c) !important; }
+.ks-sheet.ks-grid-thin .ks-lunch td { border-top-color: #475569 !important; border-bottom-color: #475569 !important; }
+.ks-sheet .km-table .km-dstart { border-left: max(var(--ln-sep), 2px) solid #0f172a !important; }
+.ks-sheet .km-table tr.km-gsep > * { border-top: var(--ln-sep) solid #0f172a !important; }
+.ks-sheet .km-table .km-lunch { border-left: var(--ln-in) dashed #0f172a !important; }
+.ks-sheet.ks-grid-thin .km-table .km-dstart, .ks-sheet.ks-grid-thin .km-table tr.km-gsep > * { border-color: #475569 !important; }
+.ks-sheet .ks-head { border-bottom-width: var(--ln-out) !important; }
+
+/* ===== 「細かく調整する」の印刷: 何も触らなくても整った形で出す ===== */
+/* 1頁1クラス/1教員: 紙の高さいっぱいに表を広げる */
+.print-area .pt-page { display: flex; flex-direction: column; background: #fff; box-sizing: border-box; overflow: hidden; margin: 0 0 14px; }
+.print-area .pt-page > table.t2 { flex: 0 0 auto; }
+.print-area .pt-page > table.t2 td { overflow: hidden; }
+.print-area .pt-head { display: flex; align-items: flex-end; gap: 12px; border-bottom: 3px solid #0f172a; padding-bottom: 3px; margin-bottom: 4px; }
+.print-area .pt-head .print-card-title { margin: 0; font-weight: 900; line-height: 1; letter-spacing: .03em; }
+.print-area .pt-school { flex: 1; color: #334155; font-weight: 700; font-size: 13px; }
+.print-area .pt-hours { color: #475569; font-weight: 700; font-size: 12px; }
+/* 見出し（曜日・時限）をはっきり */
+.print-area table.t2 thead th { background: #1e293b !important; color: #fff !important; font-weight: 800; letter-spacing: .2em; }
+.print-area table.t2 tbody th { background: #e2e8f0 !important; color: #0f172a; font-weight: 900; }
+.print-area table.t2 td .l1 { font-weight: 800; }
+.print-area table.t2 td .l2 { color: #475569; font-size: .78em; }
+/* 線: 罫線ありの時は、はっきりした色に（以前は薄い灰色で印刷すると見えにくかった） */
+.print-area.print-borders table.t2 th, .print-area.print-borders table.t2 td { border-color: #475569 !important; }
+.print-area.print-borders table.t2 thead th { border-color: #64748b !important; }
+.print-area table.t2 tr.pt-lunch > * { border-bottom: calc(var(--print-border-width, 1px) * 3) solid #0f172a !important; }
+@media print {
+  /* 印刷では背景の灰色を出さない */
+  html, body, .app-main, #view-print, .print-area { background: #fff !important; }
+  .print-area .card { box-shadow: none !important; border: 0 !important; }
+  .print-area .pt-page { margin: 0 !important; }
+  .print-area table.t2 thead th, .print-area table.t2 tbody th, .print-area table.t2 td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+.print-area table.t2 thead th:first-child { letter-spacing: 0; white-space: nowrap; font-size: .8em !important; }
+.print-area .pt-page table.t2 td .l1 { font-size: 1.15em; }
+@media print {
+  /* 1頁1クラス/1教員の印刷: 画面側の余白を消して、表を紙の上端から置く（余白が残ると少しはみ出して白紙のページができた） */
+  body:has(.print-area .pt-page) .app-main, body:has(.print-area .pt-page) #view-print, body:has(.print-area .pt-page) .print-area { margin: 0 !important; padding: 0 !important; }
+  .print-area .pt-page:last-child { page-break-after: auto; break-after: auto; }
+}

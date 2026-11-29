@@ -357,6 +357,48 @@ await test('担当替え: 作成画面でもデータ登録でも、配置が消
   await pg.close2();
 });
 
+await test('印刷（細かく調整する）: 1頁1クラス/1教員が紙いっぱいに出て、白紙ページ・はみ出しがない', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-print').click()); await pg.waitForTimeout(400);
+  for (const [t, o] of [['class-paged', 'landscape'], ['teacher-paged', 'portrait'], ['teacher-paged', 'a3-landscape']]) {
+    await pg.selectOption('#print-page-orient', o); await pg.selectOption('#print-type', t); await pg.waitForTimeout(500);
+    const r = await pg.evaluate(() => {
+      const ps = [...document.querySelectorAll('.print-area .pt-page')];
+      const over = ps.filter(p => p.querySelector('table').getBoundingClientRect().bottom > p.getBoundingClientRect().bottom + 1).length;
+      const fill = ps.length ? ps[0].querySelector('table').getBoundingClientRect().height / ps[0].getBoundingClientRect().height : 0;
+      const empty = ps.filter(p => !p.querySelector('td .pi')).length; // 授業のない人のページ
+      return { n: ps.length, over, fill, empty };
+    });
+    assert(r.n > 0 && r.over === 0, `${t} ${o}: 表が紙の枠からはみ出す ` + JSON.stringify(r));
+    assert(r.fill > 0.85, `${t} ${o}: 表が紙の高さいっぱいに広がっていない ` + JSON.stringify(r));
+    assert(r.empty === 0, `${t} ${o}: 授業のない人のページが出ている ` + JSON.stringify(r));
+    await pg.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    await pg.emulateMedia({ media: 'print' });
+    const pdf = (await pg.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1');
+    await pg.emulateMedia({ media: 'screen' });
+    const n = (pdf.match(/\/Type\s*\/Page[^s]/g) || []).length;
+    assert(n === r.n, `${t} ${o}: 白紙のページができている（PDF ${n}ページ / 表 ${r.n}枚）`);
+  }
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
+await test('印刷（すぐ使える時間割表）: 線の「はっきり」と「細め」で、線の太さが実際に変わる', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-print').click()); await pg.waitForTimeout(400);
+  const w = {};
+  for (const t of ['sheet-class', 'sheet-all-class']) for (const g of ['bold', 'thin']) {
+    await pg.evaluate((g) => { Object.assign(state.settings.sheet ||= {}, { grid: g }); }, g);
+    await pg.selectOption('#print-type', 'class'); await pg.waitForTimeout(150);
+    await pg.selectOption('#print-type', t); await pg.waitForTimeout(400);
+    w[t + g] = await pg.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.ks-sheet tbody td')).borderTopWidth));
+  }
+  assert(w['sheet-classbold'] >= w['sheet-classthin'] + 1, 'クラス別の時間割表で線の太さが変わらない: ' + JSON.stringify(w));
+  assert(w['sheet-all-classbold'] > w['sheet-all-classthin'], '全校一覧で線の太さが変わらない: ' + JSON.stringify(w));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('マトリクス印刷（全クラス・全教員・全教室）: 文字が「…」で切れない', async () => {
   const pg = await openApp();
   await pg.evaluate(() => document.getElementById('tab-print').click()); await pg.waitForTimeout(400);
