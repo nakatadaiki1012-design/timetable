@@ -53,6 +53,19 @@
     return `${dt.getMonth() + 1}/${dt.getDate()}`;
   }
   function printDayLabel(d) { const t = printDayDate(d); return t ? `${DAYJP[d]}<span class="pt-date">${t}</span>` : DAYJP[d]; }
+  // 行事（学年集会など）: 印刷のこのマスに出す行事。先生の表は、その先生の LHR などが行事の時間ならその行事
+  function printEventAt(kind, key, d, p, ids) {
+    if (!schoolEvents().length) return null;
+    if (kind === 'class') return eventAt(key, d, p);
+    if (kind === 'teacher') for (const id of ids) { const it = state.items[id]; if (!it || !fitsUnderEvent(it)) continue; for (const c of (it.cls || [])) { const ev = eventAt(c, d, p); if (ev) return ev; } }
+    return null;
+  }
+  // 行事のマスの小さい文字: クラスの表は下にある LHR など、先生の表はクラス
+  function printEventSub(kind, ids) {
+    const its = ids.map(id => state.items[id]).filter(Boolean);
+    if (kind === 'teacher') return compactClsLabel([...new Set(its.flatMap(it => it.cls || []))]);
+    return [...new Set(its.filter(fitsUnderEvent).map(it => sheetSubj(it, 'abbr').main))].join('・');
+  }
   function printPaperSize() { return /^a3/.test($('#print-page-orient')?.value || '') ? 'A3' : 'A4'; }
   // 初期の並び: 1行目に科目、2行目に先生（以前は1行目に科目と先生を並べていて、先生が多いと折り返して読みにくかった）。
   // 以前の初期のまま変えていない人も、新しい初期の並びにする
@@ -641,6 +654,8 @@
         if (p > maxPeriod(d)) { html += `<td class="forbidden"></td>`; continue; }
         // 【4】2連の2コマ目も同じ授業を印刷する（従来は isSpanFill で除外され空欄になっていた）
         const ids = idsInCellForRow(kind, key, d, p, idx);
+        const evH = printEventAt(kind, key, d, p, ids);
+        if (evH) { const sub = printEventSub(kind, ids); html += `<td class="pt-ev" style="${cellStyle}"><div class="pt-ev-name">${escapeHtml(evH.name)}</div>${sub ? `<div class="pt-ev-sub">${escapeHtml(sub)}</div>` : ''}</td>`; continue; }
         if (!ids.length) { html += `<td style="${cellStyle}"></td>`; continue; }
         const lines = ids.map(id => {
           const it = state.items[id];
@@ -1424,6 +1439,16 @@
         if (skip[d + p]) continue;
         if (p > maxPeriod(d)) { tr += `<td class="ks-none"></td>`; continue; }
         const ids = idsInCellForRow(kind, key, d, p, idx);
+        const evH = printEventAt(kind, key, d, p, ids);
+        if (evH) {
+          // 行事は続く時間を1つのマスにまとめる（昼休みはまたがない）
+          let span = 1;
+          while (p + span <= maxPeriod(d) && !(hasLunch && p + span - 1 === lunch) && printEventAt(kind, key, d, p + span, idsInCellForRow(kind, key, d, p + span, idx)) === evH) { skip[d + (p + span)] = true; span++; }
+          const sub = printEventSub(kind, ids);
+          const fm = Math.min(fitFs(evH.name, subjFs * (span > 1 ? 1.1 : 1), colW - 2), rowH * span * 0.5);
+          tr += `<td class="ks-c ks-ev"${span > 1 ? ` rowspan="${span}"` : ''}><div class="ks-item ks-ev-in"><div class="ks-main" style="font-size:${fm.toFixed(2)}mm">${sheetEsc(evH.name)}</div>${sub ? `<div class="ks-sub" style="font-size:${Math.min(subFs, fm * 0.7).toFixed(2)}mm">${sheetEsc(sub)}</div>` : ''}</div></td>`;
+          continue;
+        }
         // 2連（同じ授業が続けて2時間）は1つのマスにまとめる。ただし昼休みをまたぐ場合はまとめない
         let span = 1;
         if (ids.length === 1 && (state.items[ids[0]]?.span || 1) === 2 && state.placements[ids[0]]?.period === p && p + 1 <= maxPeriod(d) && !(hasLunch && p === lunch)) {
@@ -1509,6 +1534,17 @@
       for (let i = 0; i < cols.length; i++) {
         const { d, p } = cols[i];
         const ids = idsInCellForRow(kind, key, d, p, idx);
+        const evH = printEventAt(kind, key, d, p, ids);
+        if (evH) {
+          let span = 1;
+          while (i + span < cols.length && cols[i + span].d === d && !(lunch && cols[i + span].p === lunch + 1) && printEventAt(kind, key, d, cols[i + span].p, idsInCellForRow(kind, key, d, cols[i + span].p, idx)) === evH) span++;
+          const W = cw * span - 0.8; const sub = printEventSub(kind, ids);
+          const fm = fit(evH.name, Math.min(mainBase, rowH * (sub ? 0.46 : 0.7)), W);
+          const cls = ['km-c', 'km-ev', p === 1 ? 'km-dstart' : '', (lunch && p === lunch + 1) ? 'km-lunch' : ''].filter(Boolean).join(' ');
+          tr += `<td class="${cls}"${span > 1 ? ` colspan="${span}"` : ''}><div class="km-it"><div class="km-m" style="font-size:${fm.toFixed(2)}mm">${sheetEsc(evH.name)}</div>${sub && rowH >= 4.6 ? `<div class="km-s" style="font-size:${fit(sub, Math.min(subBase, rowH * 0.3), W).toFixed(2)}mm">${sheetEsc(sub)}</div>` : ''}</div></td>`;
+          i += span - 1;
+          continue;
+        }
         let span = 1;
         // 2連は横につなげる（昼休みをまたぐ場合はつなげない）
         if (ids.length === 1 && i + 1 < cols.length && cols[i + 1].d === d && !(lunch && p === lunch)) {

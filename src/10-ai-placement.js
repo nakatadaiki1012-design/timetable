@@ -57,7 +57,7 @@
           let ok = true;
           for (let dp = 0; dp < span && ok; dp++) {
             const pp = p + dp;
-            if (isForbiddenForSubject(it.subjKey, day, pp)) { ok = false; break; }
+            if (isForbiddenForItem(it, day, pp)) { ok = false; break; }
             for (const t of it.teas || []) {
               if (isUnavailableForTeacher(t, day, pp)) { ok = false; break; }
               const occ = curIdx.tea?.[t]?.[day]?.[pp] || [];
@@ -92,7 +92,7 @@
           let ok = true;
           for (let dp = 0; dp < (it.span || 1) && ok; dp++) {
             const pp = p + dp;
-            if (isForbiddenForSubject(it.subjKey, day, pp)) { ok = false; break; }
+            if (isForbiddenForItem(it, day, pp)) { ok = false; break; }
             for (const t of it.teas || []) { if (isUnavailableForTeacher(t, day, pp)) { ok = false; break; } }
           }
           if (ok) cnt++;
@@ -130,7 +130,7 @@
       for (let dp = 0; dp < span; dp++) { if (period + dp > clsMaxP) return false; }
       for (let dp = 0; dp < span; dp++) {
         const p = period + dp;
-        if (isForbiddenForSubject(it.subjKey, day, p)) return false;
+        if (isForbiddenForItem(it, day, p)) return false;
         for (const t of it.teas || []) {
           if (isUnavailableForTeacher(t, day, p)) return false;
           const occ = idx.tea?.[t]?.[day]?.[p] || [];
@@ -320,7 +320,7 @@
             let ok = true;
             for (let dp = 0; dp < (pit.span || 1) && ok; dp++) {
               const pp = xp + dp;
-              if (isForbiddenForSubject(pit.subjKey, xday, pp)) { ok = false; break; }
+              if (isForbiddenForItem(pit, xday, pp)) { ok = false; break; }
               for (const t of pit.teas || []) {
                 if (isUnavailableForTeacher(t, xday, pp)) { ok = false; break; }
                 const occ = tmpIdx.tea?.[t]?.[xday]?.[pp] || [];
@@ -361,7 +361,7 @@
             let ok = true;
             for (let dp = 0; dp < (rit.span || 1) && ok; dp++) {
               const pp = rp + dp;
-              if (isForbiddenForSubject(rit.subjKey, rday, pp)) { ok = false; break; }
+              if (isForbiddenForItem(rit, rday, pp)) { ok = false; break; }
               for (const t of rit.teas || []) {
                 if (isUnavailableForTeacher(t, rday, pp)) { ok = false; break; }
                 const occ = tmpIdx.tea?.[t]?.[rday]?.[pp] || [];
@@ -540,7 +540,7 @@
         const spanT = span;
         for (let dp = 0; dp < spanT; dp++) {
           const pp = p0 + dp;
-          if (isForbiddenForSubject(it.subjKey, day, pp)) return false;
+          if (isForbiddenForItem(it, day, pp)) return false;
           for (const t of it.teas || []) {
             if (isUnavailableForTeacher(t, day, pp)) return false;
             if ((idx2.tea?.[t]?.[day]?.[pp] || []).length) return false;
@@ -565,7 +565,7 @@
         if (spanB === 2 && p2 === maxP) return false;
         for (let dp = 0; dp < spanB; dp++) {
           const pp = p2 + dp;
-          if (isForbiddenForSubject(itB.subjKey, day2, pp)) return false;
+          if (isForbiddenForItem(itB, day2, pp)) return false;
           for (const t of itB.teas || []) {
             if (isUnavailableForTeacher(t, day2, pp)) return false;
             if ((idx2.tea?.[t]?.[day2]?.[pp] || []).length) return false;
@@ -957,7 +957,7 @@
       const structural = (span === 2 ? 16 : 0) + (it.cls?.length > 1 ? 6 : 0) + (it.teas?.length > 1 ? 5 : 0) + (it.rooms?.length > 1 ? 2 : 0) + forbid * 0.4 + contentionScore + instScore;
       // Pure slot count (ignoring occupancy conflicts)
       let slots = 0;
-      for (const d of DAYS) { const maxP = maxPeriod(d); for (let p = 1; p <= maxP; p++) { if (span === 2 && p === maxP) continue; let ok = true; for (let dp = 0; dp < span && ok; dp++) { const pp = p + dp; if (isForbiddenForSubject(it.subjKey, d, pp)) ok = false; for (const t of it.teas || []) { if (isUnavailableForTeacher(t, d, pp)) ok = false; } } if (ok) slots++; } }
+      for (const d of DAYS) { const maxP = maxPeriod(d); for (let p = 1; p <= maxP; p++) { if (span === 2 && p === maxP) continue; let ok = true; for (let dp = 0; dp < span && ok; dp++) { const pp = p + dp; if (isForbiddenForItem(it, d, pp)) ok = false; for (const t of it.teas || []) { if (isUnavailableForTeacher(t, d, pp)) ok = false; } } if (ok) slots++; } }
       const scarcity = slots === 0 ? 200 : slots === 1 ? 150 : slots <= 3 ? 80 : slots <= 6 ? 40 : slots <= 12 ? 20 : slots <= 20 ? 8 : 0;
       return structural + scarcity;
     };
@@ -1064,7 +1064,7 @@
       if (span === 2 && period === maxP) return false;
       for (let dp = 0; dp < span; dp++) {
         const p = period + dp;
-        if (isForbiddenForSubject(it.subjKey, day, p)) return false;
+        if (isForbiddenForItem(it, day, p)) return false;
         for (const t of it.teas || []) {
           if (isUnavailableForTeacher(t, day, p)) return false;
           const occ = idx.tea?.[t]?.[day]?.[p] || [];
@@ -1504,7 +1504,8 @@
               for (const c of uit.cls || []) (idx.cls?.[c]?.[day]?.[pp] || []).forEach(x => b1Set.add(x));
             }
             if (!b1Set.size) {
-              // direct place
+              // direct place（置けない時間＝禁則・先生の不可・行事などは、ぶつかる相手がいなくても置かない）
+              if (!canPlace(uid, uit, day, p, idx)) continue;
               placements[uid] = { day, period: p, locked: false };
               addToIdxLocal(uid, uit, placements[uid], idx);
               break outer3;
@@ -1700,7 +1701,7 @@
             if (xspan === 2 && p === mp) continue;
             let ok = true;
             for (let dp = 0; dp < xspan && ok; dp++) {
-              if (isForbiddenForSubject(xit.subjKey, d, p + dp)) ok = false;
+              if (isForbiddenForItem(xit, d, p + dp)) ok = false;
               for (const t of xit.teas || []) { if (isUnavailableForTeacher(t, d, p + dp)) { ok = false; break; } }
             }
             if (ok) scores.push(100 - Math.abs(timeScore(p)) * 0.5);
@@ -1953,7 +1954,7 @@
           let ok = true;
           for (let dp = 0; dp < span && ok; dp++) {
             const pp = p + dp;
-            if (isForbiddenForSubject(it.subjKey, day, pp)) { ok = false; break; }
+            if (isForbiddenForItem(it, day, pp)) { ok = false; break; }
             for (const t of it.teas || []) { if (isUnavailableForTeacher(t, day, pp)) { ok = false; break; } }
           }
           if (ok) slots.push({ day, period: p });
