@@ -13679,6 +13679,15 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   ];
   // 用紙の選択（A4 横/縦・A3 横/縦）から、向きと大きさを取り出す
   function printOrient() { return /portrait/.test($('#print-page-orient')?.value || '') ? 'portrait' : 'landscape'; }
+  // 日付を入れる（任意）: 月曜の日付が選ばれていれば「月 5/12」のように出す
+  function printDayDate(d) {
+    const v = $('#print-week-start')?.value; if (!v) return '';
+    const i = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(d); if (i < 0) return '';
+    const [y, m, dd] = v.split('-').map(Number); const dt = new Date(y, m - 1, dd);
+    const off = (dt.getDay() + 6) % 7; dt.setDate(dt.getDate() - off + i);
+    return `${dt.getMonth() + 1}/${dt.getDate()}`;
+  }
+  function printDayLabel(d) { const t = printDayDate(d); return t ? `${DAYJP[d]}<span class="pt-date">${t}</span>` : DAYJP[d]; }
   function printPaperSize() { return /^a3/.test($('#print-page-orient')?.value || '') ? 'A3' : 'A4'; }
   // 初期の並び: 1行目に科目、2行目に先生（以前は1行目に科目と先生を並べていて、先生が多いと折り返して読みにくかった）。
   // 以前の初期のまま変えていない人も、新しい初期の並びにする
@@ -14259,7 +14268,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const colgroupHTML = colW
       ? `<colgroup><col style="width:40px">${DAYS.map(() => `<col style="min-width:${colW}px">`).join('')}</colgroup>`
       : `<colgroup><col style="width:8%">${DAYS.map(() => `<col style="width:${dayColPct}%">`).join('')}</colgroup>`;
-    let html = `<table class="t2" style="min-width:${minW}px;width:100%;font-size:${fontSize}px;font-family:${fontFamilyCSS};table-layout:fixed">${colgroupHTML}<thead><tr><th style="${hStyle}">時限</th>${DAYS.map(d => `<th style="${hStyle}">${DAYJP[d]}</th>`).join('')}</tr></thead><tbody>`;
+    let html = `<table class="t2" style="min-width:${minW}px;width:100%;font-size:${fontSize}px;font-family:${fontFamilyCSS};table-layout:fixed">${colgroupHTML}<thead><tr><th style="${hStyle}">時限</th>${DAYS.map(d => `<th style="${hStyle}">${printDayLabel(d)}</th>`).join('')}</tr></thead><tbody>`;
     const lunchAfter = Number(state.settings.lunchAfter || 0);
     for (let p = 1; p <= maxP; p++) {
       html += `<tr${lunchAfter && p === lunchAfter && p < maxP ? ' class="pt-lunch"' : ''}><th style="${hStyle}">${p}</th>`;
@@ -14740,7 +14749,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
   function renderFloatGrid(gridEl, kind, key, idx) {
     const maxP = Math.max(...DAYS.map(d => maxPeriod(d)));
-    let html = `<table class="t2"><thead><tr><th>時限</th>${DAYS.map(d => `<th>${DAYJP[d]}</th>`).join('')}</tr></thead><tbody>`;
+    let html = `<table class="t2"><thead><tr><th>時限</th>${DAYS.map(d => `<th>${printDayLabel(d)}</th>`).join('')}</tr></thead><tbody>`;
     for (let p = 1; p <= maxP; p++) {
       html += `<tr><th>${p}</th>`;
       for (const d of DAYS) {
@@ -15071,7 +15080,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       </div>
       <table class="ks-table" style="height:${(h - headH - footH - 1).toFixed(2)}mm">
         <colgroup><col style="width:${pColW.toFixed(2)}mm">${DAYS.map(() => `<col style="width:${colW.toFixed(2)}mm">`).join('')}</colgroup>
-        <thead><tr style="height:${dayRowH.toFixed(2)}mm"><th class="ks-corner"></th>${DAYS.map(d => `<th class="ks-day" style="font-size:${Math.min(dayRowH * 0.55, 6).toFixed(2)}mm">${DAYJP[d]}</th>`).join('')}</tr></thead>
+        <thead><tr style="height:${dayRowH.toFixed(2)}mm"><th class="ks-corner"></th>${DAYS.map(d => `<th class="ks-day" style="font-size:${Math.min(dayRowH * 0.55, 6).toFixed(2)}mm">${printDayLabel(d)}</th>`).join('')}</tr></thead>
         <tbody>${rows}</tbody>
       </table>
       <div class="ks-foot" style="height:${footH.toFixed(2)}mm;font-size:${Math.min(footH * 0.6, 2.6).toFixed(2)}mm"><span>${sheetEsc(o.footer || '')}</span><span>${dateStr}</span></div>
@@ -15150,7 +15159,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       }
       body += tr + '</tr>';
     }
-    const hd1 = days.map(d => `<th class="km-day km-dstart" colspan="${maxPeriod(d)}" style="font-size:${Math.min(hdrH * 0.36, 4.4).toFixed(2)}mm">${DAYJP[d]}</th>`).join('');
+    const hd1 = days.map(d => `<th class="km-day km-dstart" colspan="${maxPeriod(d)}" style="font-size:${Math.min(hdrH * 0.36, 4.4).toFixed(2)}mm">${printDayLabel(d)}</th>`).join('');
     const hd2 = cols.map(({ d, p }) => `<th class="km-per${p === 1 ? ' km-dstart' : ''}${(lunch && p === lunch + 1) ? ' km-lunch' : ''}" style="font-size:${Math.min(hdrH * 0.3, cw * 0.4, 3.4).toFixed(2)}mm">${p}</th>`).join('');
     const today = new Date();
     const title = kind === 'class' ? '全校時間割（クラス別）' : '全校時間割（先生別）';
@@ -17796,10 +17805,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     $('#print-page-orient')?.addEventListener('change', renderPrint);
     $('#btn-print-overview')?.addEventListener('click', () => { try { showPrintOverview(); } catch (e) { console.error(e); flash('プレビュー生成でエラー'); } });
     $('#print-type').onchange = renderPrint;
+    $('#print-week-start')?.addEventListener('change', renderPrint);
     // 印刷の向き・種別を永続化（リロードで既定値に戻らないように）
     // 以前の「用紙: A3」の設定（時間割表の設定欄にあった）を、新しい用紙の選択に引き継ぐ
     try { if (state.settings.sheet && state.settings.sheet.paper === 'A3' && !/^a3/.test(state.settings.printOrient || '')) { state.settings.printOrient = 'a3-' + (state.settings.printOrient === 'portrait' ? 'portrait' : 'landscape'); } if (state.settings.sheet) delete state.settings.sheet.paper; } catch (e) { }
-    [['print-page-orient', 'printOrient'], ['print-type', 'printType']].forEach(([id, key]) => {
+    [['print-page-orient', 'printOrient'], ['print-type', 'printType'], ['print-week-start', 'printWeekStart']].forEach(([id, key]) => {
       const el = $('#' + id); if (!el) return;
       if (state.settings[key] != null && state.settings[key] !== '') el.value = state.settings[key];
       el.addEventListener('change', () => { state.settings[key] = el.value; markDirty(key); });

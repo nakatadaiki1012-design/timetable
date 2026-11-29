@@ -1057,10 +1057,11 @@
     $('#print-page-orient')?.addEventListener('change', renderPrint);
     $('#btn-print-overview')?.addEventListener('click', () => { try { showPrintOverview(); } catch (e) { console.error(e); flash('プレビュー生成でエラー'); } });
     $('#print-type').onchange = renderPrint;
+    $('#print-week-start')?.addEventListener('change', renderPrint);
     // 印刷の向き・種別を永続化（リロードで既定値に戻らないように）
     // 以前の「用紙: A3」の設定（時間割表の設定欄にあった）を、新しい用紙の選択に引き継ぐ
     try { if (state.settings.sheet && state.settings.sheet.paper === 'A3' && !/^a3/.test(state.settings.printOrient || '')) { state.settings.printOrient = 'a3-' + (state.settings.printOrient === 'portrait' ? 'portrait' : 'landscape'); } if (state.settings.sheet) delete state.settings.sheet.paper; } catch (e) { }
-    [['print-page-orient', 'printOrient'], ['print-type', 'printType']].forEach(([id, key]) => {
+    [['print-page-orient', 'printOrient'], ['print-type', 'printType'], ['print-week-start', 'printWeekStart']].forEach(([id, key]) => {
       const el = $('#' + id); if (!el) return;
       if (state.settings[key] != null && state.settings[key] !== '') el.value = state.settings[key];
       el.addEventListener('change', () => { state.settings[key] = el.value; markDirty(key); });

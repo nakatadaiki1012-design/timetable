@@ -7344,3 +7344,7 @@ td.cell-suggest-from, td.cell-suggest-to, .timetable td.cell-suggest-from, .time
   body:has(.print-area .pt-page) .app-main, body:has(.print-area .pt-page) #view-print, body:has(.print-area .pt-page) .print-area { margin: 0 !important; padding: 0 !important; }
   .print-area .pt-page:last-child { page-break-after: auto; break-after: auto; }
 }
+
+/* 曜日の横の日付（任意） */
+.pt-date { font-size: .7em; font-weight: 500; margin-left: .3em; opacity: .85; letter-spacing: 0; }
+.km-day .pt-date { font-size: .6em; }
