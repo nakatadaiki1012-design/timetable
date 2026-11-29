@@ -1210,7 +1210,7 @@
       const it = state.items[id];
       const plc = state.placements[id];
       for (let dp = 0; dp < (it.span || 1); dp++) {
-        if (isForbiddenForSubject(it.subjKey, plc.day, plc.period + dp)) return true;
+        if (isForbiddenForItem(it, plc.day, plc.period + dp)) return true;
       }
       return false;
     });

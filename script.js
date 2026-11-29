@@ -690,6 +690,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       periodsByDay: { Mon: 7, Tue: 6, Wed: 6, Thu: 6, Fri: 6 },
       classPeriodOverride: {}, // clsKey -> {Mon:6, Tue:6, ...}  per-class time limit
       lunchAfter: 4,
+      events: [],               // 行事（学年集会・講演会など）[{id,name,day,periods,target,classes}]
       roomConflict: true,
       teaDefaultMaxDaily: null,
       teaDefaultMaxConsec: 4
@@ -783,6 +784,15 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       if (state.settings.periodsByDay[d] !== ok) { state.settings.periodsByDay[d] = ok; fix.settings++; }
     }
     if (!_isObj(state.settings.classPeriodOverride)) { state.settings.classPeriodOverride = {}; fix.settings++; }
+    if (!Array.isArray(state.settings.events)) { state.settings.events = []; fix.settings++; }
+    {
+      const evs = state.settings.events.filter(e => _isObj(e) && _VALID_DAYS.includes(e.day) && String(e.name || '').trim())
+        .map(e => ({ id: String(e.id || ('ev' + Math.random().toString(36).slice(2, 8))), name: String(e.name).trim(), day: e.day,
+          periods: [...new Set((Array.isArray(e.periods) ? e.periods : []).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 12))].sort((x, y) => x - y),
+          target: String(e.target || 'all'), classes: _toStrArr(e.classes) }))
+        .filter(e => e.periods.length);
+      if (evs.length !== state.settings.events.length || JSON.stringify(evs) !== JSON.stringify(state.settings.events)) { state.settings.events = evs; fix.settings++; }
+    }
     if (!_isObj(state.ui)) { state.ui = {}; fix.other++; }
     for (const k in DEFAULT_UI) if (state.ui[k] === undefined) state.ui[k] = JSON.parse(JSON.stringify(DEFAULT_UI[k]));
     if (state.ui.selectedId && !state.items[state.ui.selectedId]) state.ui.selectedId = null;
@@ -2402,6 +2412,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     if (data.settings && typeof data.settings === 'object') {
       // 既存settingsに上書き（不完全なキーで壊れないよう）
       Object.assign(state.settings, data.settings);
+      if (!Array.isArray(data.settings.events)) state.settings.events = []; // 行事は読み込んだファイルのものだけにする
     }
     if (data.placements && typeof data.placements === 'object') state.placements = data.placements;
     if (data.items && typeof data.items === 'object') state.items = normalizeItems(data.items);
@@ -3024,6 +3035,51 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const arr = scfg.fixedForbid?.[day] || [];
     return arr.includes(period);
   }
+  /* ===== 行事（学年集会・講演会など）=====
+     授業（コマ）ではないが、そのクラスのその時間を使う予定。
+     state.settings.events = [{id, name, day, periods:[5,6], target:'all'|'g1'|'list', classes:[...]}]
+     ・行事の時間には、LHR・総探・行事などのコマだけ置ける（ほかの授業は置けない）
+     ・画面と印刷では、その時間に行事の名前を出す */
+  function schoolEvents() { const a = state.settings && state.settings.events; return Array.isArray(a) ? a : []; }
+  function classGradeOf(c) { const m = /^(\d+)/.exec(String(c)); return m ? m[1] : ''; }
+  function eventTargetClasses(ev) {
+    const all = getAxisKeys('class');
+    const t = String(ev.target || 'all');
+    // 全学年: 「1-1」のような学年のあるクラスだけ（進路G などの会議の集まりは入れない）
+    if (t === 'all') { const real = all.filter(c => classGradeOf(c)); return real.length ? real : all; }
+    if (/^g\d+$/.test(t)) return all.filter(c => classGradeOf(c) === t.slice(1));
+    const want = new Set(ev.classes || []);
+    return all.filter(c => want.has(c));
+  }
+  function eventTargetLabel(ev) {
+    const t = String(ev.target || 'all');
+    if (t === 'all') return '全学年';
+    if (/^g\d+$/.test(t)) return `${t.slice(1)}年 全クラス`;
+    return (ev.classes || []).join('・');
+  }
+  let _evMap = null, _evRef = null, _evN = -1;
+  function eventMap() {
+    const evs = schoolEvents(); const n = Object.keys(state.items).length;
+    if (_evMap && _evRef === evs && _evN === n) return _evMap;
+    _evRef = evs; _evN = n; _evMap = {};
+    for (const ev of evs) {
+      if (!ev || !ev.day) continue;
+      for (const c of eventTargetClasses(ev)) for (const p of (ev.periods || [])) _evMap[c + '|' + ev.day + '|' + p] = ev;
+    }
+    return _evMap;
+  }
+  function eventAt(cls, day, p) { if (!schoolEvents().length) return null; return eventMap()[cls + '|' + day + '|' + p] || null; }
+  // 行事の時間に置いてよいコマ（LHR・総探・行事など）
+  function fitsUnderEvent(it) {
+    const name = String(it.subjKey || '') + ' ' + String(it.subj || '') + ' ' + String(it.realSubj || '');
+    return /LHR|ＬＨＲ|ホームルーム|(^|\s)HR|総合的な探究|探究の時間|総探|^総合|\s総合|行事/.test(name);
+  }
+  function eventBlocking(it, day, p) {
+    if (!schoolEvents().length || !it || fitsUnderEvent(it)) return null;
+    for (const c of (it.cls || [])) { const ev = eventAt(c, day, p); if (ev) return { ev, cls: c }; }
+    return null;
+  }
+  function isForbiddenForItem(it, day, p) { return isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p); }
   function isUnavailableForTeacher(tea, day, period) {
     const tcfg = state.teacherCfg[tea] || {};
     // v43: allowedMode — only listed slots are allowed; everything else is unavailable
@@ -3052,6 +3108,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     // fixed forbid
     for (let dp = 0; dp < it.span; dp++) {
       if (isForbiddenForSubject(it.subjKey, day, period + dp)) blocks.push(jisenRule(it.subjKey) ? `自選は${(jisenRule(it.subjKey).day && DAYJP[jisenRule(it.subjKey).day]) || '指定の曜日'}の最後のコマにしか置けません` : `固定禁則: ${DAYJP[day]}${period + dp}`);
+    }
+    for (let dp = 0; dp < it.span; dp++) {
+      const eb = eventBlocking(it, day, period + dp);
+      if (eb) blocks.push(`行事「${eb.ev.name}」の時間です: ${eb.cls} ${DAYJP[day]}${period + dp}`);
     }
     for (const tea of it.teas) {
       for (let dp = 0; dp < it.span; dp++) {
@@ -3767,7 +3827,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         const p = p0 + dp;
         if (p < 1 || p > mp) pen += 40;
         if (it.span === 2 && p0 === mp) pen += 40;
-        if (isForbiddenForSubject(it.subjKey, d, p)) pen += 25;
+        if (isForbiddenForItem(it, d, p)) pen += 25;
         for (const tea of (it.teas || [])) {
           if (isUnavailableForTeacher(tea, d, p)) pen += 25;
         }
@@ -4000,7 +4060,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         const p = p0 + dp;
         if (p < 1 || p > mp) pen += 40;
         if (it.span === 2 && p0 === mp) pen += 40;
-        if (isForbiddenForSubject(it.subjKey, d, p)) pen += 25;
+        if (isForbiddenForItem(it, d, p)) pen += 25;
         for (const tea of (it.teas || [])) if (isUnavailableForTeacher(tea, d, p)) pen += 25;
       }
       for (let dp = 0; dp < span; dp++) {
@@ -5703,6 +5763,18 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
             stack.appendChild(badge);
           }
         }
+        // 行事（学年集会など）の時間: クラスの表はその行のクラス、先生の表は担当している授業のクラスで調べる
+        {
+          let ev = null;
+          if (mode === 'class') ev = eventAt(rowKey, day, p);
+          else for (const id of ids) { for (const c of (state.items[id]?.cls || [])) { ev = eventAt(c, day, p); if (ev) break; } if (ev) break; }
+          if (ev) {
+            td.classList.add('ev-cell');
+            const lb = document.createElement('div'); lb.className = 'ev-label'; lb.textContent = ev.name;
+            lb.title = `行事「${ev.name}」（${eventTargetLabel(ev)}）— この時間は LHR・総探などのコマだけ置けます`;
+            stack.insertBefore(lb, stack.firstChild);
+          }
+        }
         td.innerHTML = '';
         td.appendChild(stack);
 
@@ -5768,6 +5840,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           const any = ids.find(x => !isSpanFill(x, day, p));
           const menu = [];
           menu.push({ muted: true, label: `${DAYJP[day]}${p}` });
+          menu.push({ label: '📅 ここに行事を入れる（学年集会など）', act: 'cell_event', on: () => openEventsDialog({ day, p, cls: mode === 'class' ? rowKey : null, target: mode === 'class' ? null : 'all' }) });
           if (any) {
             menu.push({ label: 'このコマを在庫へ', act: 'cell_to_stock', on: () => toStock(any) });
             menu.push({ label: 'このコマをロック/解除', act: 'cell_lock', on: () => toggleLock(any) });
@@ -6739,6 +6812,97 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     if (_previewSugCleanup) { try { _previewSugCleanup(); } catch { } _previewSugCleanup = null; }
   }
 
+
+  /* =======================
+     📅 行事（学年集会・講演会など）の登録
+     コマではないが、全学年・ある学年の全クラス・選んだクラスの時間を使う予定を入れる
+  ======================= */
+  function eventPlacedConflicts(ev) {
+    // 行事の時間に置かれていて、行事と一緒にできない授業（LHR・総探など以外）
+    const idx = buildIndex(); const out = new Set();
+    for (const c of eventTargetClasses(ev)) for (const p of ev.periods) {
+      for (const id of idsInCellForRow('class', c, ev.day, p, idx)) { const it = state.items[id]; if (it && !fitsUnderEvent(it)) out.add(id); }
+    }
+    return [...out];
+  }
+  function eventUnderLabel(ev) {
+    // 行事の下にある LHR などの名前（重ねて表示する用）
+    const idx = buildIndex(); const names = new Set();
+    for (const c of eventTargetClasses(ev)) for (const p of ev.periods) for (const id of idsInCellForRow('class', c, ev.day, p, idx)) { const it = state.items[id]; if (it && fitsUnderEvent(it)) names.add(state.subjectCfg[it.subjKey]?.abbr || it.subj); }
+    return [...names].join('・');
+  }
+  function openEventsDialog(preset = null) {
+    const classes = getAxisKeys('class');
+    const grades = [...new Set(classes.map(classGradeOf).filter(Boolean))].sort();
+    const days = DAYS.filter(d => maxPeriod(d) > 0);
+    const maxP = Math.max(...days.map(d => maxPeriod(d)));
+    const pOpts = (sel) => Array.from({ length: maxP }, (_, i) => `<option value="${i + 1}"${i + 1 === sel ? ' selected' : ''}>${i + 1}限</option>`).join('');
+    const pre = preset || {};
+    const preTarget = pre.target || (pre.cls && classGradeOf(pre.cls) ? 'g' + classGradeOf(pre.cls) : 'all');
+    const html = `
+      <div class="ev-dlg">
+        <div class="muted small" style="margin-bottom:8px">学年集会・講演会・全校集会などを、全学年／学年の全クラス／選んだクラスに入れます。<br>その時間には LHR・総探などのコマだけ置けます（ほかの授業は自動配置でも入りません）。印刷にも名前が出ます。</div>
+        <div id="ev-list" class="ev-list"></div>
+        <div class="ev-form">
+          <div class="ev-row"><label>名前</label><input id="ev-name" class="mini-input" list="ev-name-list" placeholder="例: 学年集会" value="${escapeAttr(pre.name || '')}" style="flex:1;min-width:140px">
+            <datalist id="ev-name-list"><option>学年集会</option><option>全校集会</option><option>講演会</option><option>生徒総会</option><option>避難訓練</option><option>進路説明会</option><option>球技大会</option></datalist></div>
+          <div class="ev-row"><label>いつ</label>
+            <select id="ev-day" class="sel mini">${days.map(d => `<option value="${d}"${d === pre.day ? ' selected' : ''}>${DAYJP[d]}曜</option>`).join('')}</select>
+            <select id="ev-p1" class="sel mini">${pOpts(pre.p || 1)}</select> 〜 <select id="ev-p2" class="sel mini">${pOpts(pre.p || 1)}</select></div>
+          <div class="ev-row"><label>だれ</label>
+            <select id="ev-target" class="sel mini"><option value="all">全学年（全クラス）</option>${grades.map(g => `<option value="g${g}"${preTarget === 'g' + g ? ' selected' : ''}>${g}年 全クラス</option>`).join('')}<option value="list"${preTarget === 'list' ? ' selected' : ''}>クラスを選ぶ</option></select></div>
+          <div id="ev-classes" class="ev-classes" style="display:none">${classes.map(c => `<label class="ev-cb"><input type="checkbox" value="${escapeAttr(c)}"${pre.cls === c ? ' checked' : ''}>${escapeHtml(c)}</label>`).join('')}</div>
+          <div class="ev-row"><span class="spacer"></span><button id="ev-add" class="btn primary">＋ この行事を入れる</button></div>
+          <div id="ev-msg" class="small" style="min-height:1.4em"></div>
+        </div>
+      </div>`;
+    const commit = (evs, reason) => { pushHistory(reason); state.settings.events = evs; invalidateIndex(); markDirty(reason); rerenderAll(); };
+    const drawList = () => {
+      const box = document.getElementById('ev-list'); if (!box) return;
+      const evs = schoolEvents();
+      if (!evs.length) { box.innerHTML = '<div class="muted small">まだ行事はありません</div>'; return; }
+      box.innerHTML = evs.map(ev => {
+        const ps = ev.periods; const when = `${DAYJP[ev.day]}曜 ${ps.length > 1 ? `${ps[0]}〜${ps[ps.length - 1]}` : ps[0]}限`;
+        const bad = eventPlacedConflicts(ev); const under = eventUnderLabel(ev);
+        return `<div class="ev-item" data-id="${escapeAttr(ev.id)}"><span class="ev-tag">📅</span><b>${escapeHtml(ev.name)}</b><span>${when}</span><span class="muted">${escapeHtml(eventTargetLabel(ev))}</span>${under ? `<span class="muted small">（${escapeHtml(under)}の時間）</span>` : ''}
+          ${bad.length ? `<span class="ev-bad">⚠ ほかの授業 ${bad.length}コマ <button class="btn secondary mini ev-stock">在庫へ戻す</button></span>` : ''}
+          <span class="spacer"></span><button class="btn secondary mini ev-del">消す</button></div>`;
+      }).join('');
+      box.querySelectorAll('.ev-del').forEach(b => b.onclick = () => { const id = b.closest('.ev-item').dataset.id; commit(schoolEvents().filter(e => e.id !== id), 'eventDel'); drawList(); });
+      box.querySelectorAll('.ev-stock').forEach(b => b.onclick = () => {
+        const ev = schoolEvents().find(e => e.id === b.closest('.ev-item').dataset.id); if (!ev) return;
+        const ids = eventPlacedConflicts(ev); const locked = ids.filter(id => state.placements[id]?.locked);
+        pushHistory('eventToStock');
+        for (const id of ids) if (!state.placements[id]?.locked) state.placements[id] = null;
+        invalidateIndex(); markDirty('eventToStock'); rerenderAll(); drawList();
+        flash(`${ids.length - locked.length}コマを在庫へ戻しました${locked.length ? `（ロック中の${locked.length}コマはそのまま）` : ''}`);
+      });
+    };
+    showModalHTML('📅 行事（学年集会・講演会など）', html, null, '閉じる', null, () => {
+      const tSel = document.getElementById('ev-target'); const cBox = document.getElementById('ev-classes');
+      const sync = () => { cBox.style.display = tSel.value === 'list' ? '' : 'none'; };
+      tSel.onchange = sync; sync();
+      drawList();
+      document.getElementById('ev-add').onclick = () => {
+        const msg = document.getElementById('ev-msg');
+        const name = document.getElementById('ev-name').value.trim();
+        const day = document.getElementById('ev-day').value;
+        let p1 = +document.getElementById('ev-p1').value, p2 = +document.getElementById('ev-p2').value; if (p2 < p1) [p1, p2] = [p2, p1];
+        const target = tSel.value;
+        const picked = [...cBox.querySelectorAll('input:checked')].map(x => x.value);
+        if (!name) { msg.textContent = '名前を入れてください'; msg.className = 'small ev-bad'; return; }
+        if (target === 'list' && !picked.length) { msg.textContent = 'クラスを選んでください'; msg.className = 'small ev-bad'; return; }
+        const periods = []; for (let p = p1; p <= Math.min(p2, maxPeriod(day)); p++) periods.push(p);
+        if (!periods.length) { msg.textContent = 'その曜日にその時限はありません'; msg.className = 'small ev-bad'; return; }
+        const ev = { id: 'ev' + Date.now().toString(36), name, day, periods, target, classes: target === 'list' ? picked : [] };
+        commit([...schoolEvents(), ev], 'eventAdd');
+        const bad = eventPlacedConflicts(ev);
+        msg.className = 'small'; msg.textContent = bad.length ? `入れました。この時間にほかの授業が ${bad.length}コマ あります（「在庫へ戻す」で外せます）` : '入れました';
+        document.getElementById('ev-name').value = '';
+        drawList();
+      };
+    });
+  }
   /* =======================
      Drag Preview (v34.3)
   ======================= */
@@ -7129,7 +7293,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         for (let dp = 0; dp < span && ok; dp++) {
           const pp = p + dp;
           if (pp > maxP) { ok = false; break; }
-          if (isForbiddenForSubject(it.subjKey, d, pp)) { ok = false; break; }
+          if (isForbiddenForItem(it, d, pp)) { ok = false; break; }
           for (const t of it.teas || []) {
             if (isUnavailableForTeacher(t, d, pp)) { ok = false; break; }
             if ((idx.tea?.[t]?.[d]?.[pp] || []).length) { ok = false; break; }
@@ -7282,7 +7446,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     if (span === 2 && period === maxP) return false;
     for (let dp = 0; dp < span; dp++) {
       const p = period + dp;
-      if (typeof isForbiddenForSubject === 'function' && isForbiddenForSubject(it.subjKey, day, p)) return false;
+      if (typeof isForbiddenForSubject === 'function' && isForbiddenForItem(it, day, p)) return false;
       for (const t of it.teas || []) {
         if (typeof isUnavailableForTeacher === 'function' && isUnavailableForTeacher(t, day, p)) return false;
         const occ = (idx.tea?.[t]?.[day]?.[p] || []).filter(x => x !== id);
@@ -7395,7 +7559,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
               let ok = true;
               for (let dp = 0; dp < (it.span || 1) && ok; dp++) {
                 const pp = p + dp;
-                if (isForbiddenForSubject(it.subjKey, d, pp)) ok = false;
+                if (isForbiddenForItem(it, d, pp)) ok = false;
                 for (const tea of it.teas || []) { if (isUnavailableForTeacher(tea, d, pp)) ok = false; }
               }
               if (ok) c++;
@@ -7419,7 +7583,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
             let ok = true;
             for (let dp = 0; dp < (it.span || 1) && ok; dp++) {
               const pp = p + dp;
-              if (isForbiddenForSubject(it.subjKey, d, pp)) { ok = false; break; }
+              if (isForbiddenForItem(it, d, pp)) { ok = false; break; }
               for (const tea of it.teas || []) {
                 if (isUnavailableForTeacher(tea, d, pp)) { ok = false; break; }
                 if ((idx.tea?.[tea]?.[d]?.[pp] || []).length) { ok = false; break; }
@@ -10416,7 +10580,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           let ok = true;
           for (let dp = 0; dp < span && ok; dp++) {
             const pp = p + dp;
-            if (isForbiddenForSubject(it.subjKey, day, pp)) { ok = false; break; }
+            if (isForbiddenForItem(it, day, pp)) { ok = false; break; }
             for (const t of it.teas || []) {
               if (isUnavailableForTeacher(t, day, pp)) { ok = false; break; }
               const occ = curIdx.tea?.[t]?.[day]?.[pp] || [];
@@ -10451,7 +10615,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           let ok = true;
           for (let dp = 0; dp < (it.span || 1) && ok; dp++) {
             const pp = p + dp;
-            if (isForbiddenForSubject(it.subjKey, day, pp)) { ok = false; break; }
+            if (isForbiddenForItem(it, day, pp)) { ok = false; break; }
             for (const t of it.teas || []) { if (isUnavailableForTeacher(t, day, pp)) { ok = false; break; } }
           }
           if (ok) cnt++;
@@ -10489,7 +10653,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       for (let dp = 0; dp < span; dp++) { if (period + dp > clsMaxP) return false; }
       for (let dp = 0; dp < span; dp++) {
         const p = period + dp;
-        if (isForbiddenForSubject(it.subjKey, day, p)) return false;
+        if (isForbiddenForItem(it, day, p)) return false;
         for (const t of it.teas || []) {
           if (isUnavailableForTeacher(t, day, p)) return false;
           const occ = idx.tea?.[t]?.[day]?.[p] || [];
@@ -10679,7 +10843,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
             let ok = true;
             for (let dp = 0; dp < (pit.span || 1) && ok; dp++) {
               const pp = xp + dp;
-              if (isForbiddenForSubject(pit.subjKey, xday, pp)) { ok = false; break; }
+              if (isForbiddenForItem(pit, xday, pp)) { ok = false; break; }
               for (const t of pit.teas || []) {
                 if (isUnavailableForTeacher(t, xday, pp)) { ok = false; break; }
                 const occ = tmpIdx.tea?.[t]?.[xday]?.[pp] || [];
@@ -10720,7 +10884,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
             let ok = true;
             for (let dp = 0; dp < (rit.span || 1) && ok; dp++) {
               const pp = rp + dp;
-              if (isForbiddenForSubject(rit.subjKey, rday, pp)) { ok = false; break; }
+              if (isForbiddenForItem(rit, rday, pp)) { ok = false; break; }
               for (const t of rit.teas || []) {
                 if (isUnavailableForTeacher(t, rday, pp)) { ok = false; break; }
                 const occ = tmpIdx.tea?.[t]?.[rday]?.[pp] || [];
@@ -10899,7 +11063,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         const spanT = span;
         for (let dp = 0; dp < spanT; dp++) {
           const pp = p0 + dp;
-          if (isForbiddenForSubject(it.subjKey, day, pp)) return false;
+          if (isForbiddenForItem(it, day, pp)) return false;
           for (const t of it.teas || []) {
             if (isUnavailableForTeacher(t, day, pp)) return false;
             if ((idx2.tea?.[t]?.[day]?.[pp] || []).length) return false;
@@ -10924,7 +11088,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         if (spanB === 2 && p2 === maxP) return false;
         for (let dp = 0; dp < spanB; dp++) {
           const pp = p2 + dp;
-          if (isForbiddenForSubject(itB.subjKey, day2, pp)) return false;
+          if (isForbiddenForItem(itB, day2, pp)) return false;
           for (const t of itB.teas || []) {
             if (isUnavailableForTeacher(t, day2, pp)) return false;
             if ((idx2.tea?.[t]?.[day2]?.[pp] || []).length) return false;
@@ -11316,7 +11480,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const structural = (span === 2 ? 16 : 0) + (it.cls?.length > 1 ? 6 : 0) + (it.teas?.length > 1 ? 5 : 0) + (it.rooms?.length > 1 ? 2 : 0) + forbid * 0.4 + contentionScore + instScore;
       // Pure slot count (ignoring occupancy conflicts)
       let slots = 0;
-      for (const d of DAYS) { const maxP = maxPeriod(d); for (let p = 1; p <= maxP; p++) { if (span === 2 && p === maxP) continue; let ok = true; for (let dp = 0; dp < span && ok; dp++) { const pp = p + dp; if (isForbiddenForSubject(it.subjKey, d, pp)) ok = false; for (const t of it.teas || []) { if (isUnavailableForTeacher(t, d, pp)) ok = false; } } if (ok) slots++; } }
+      for (const d of DAYS) { const maxP = maxPeriod(d); for (let p = 1; p <= maxP; p++) { if (span === 2 && p === maxP) continue; let ok = true; for (let dp = 0; dp < span && ok; dp++) { const pp = p + dp; if (isForbiddenForItem(it, d, pp)) ok = false; for (const t of it.teas || []) { if (isUnavailableForTeacher(t, d, pp)) ok = false; } } if (ok) slots++; } }
       const scarcity = slots === 0 ? 200 : slots === 1 ? 150 : slots <= 3 ? 80 : slots <= 6 ? 40 : slots <= 12 ? 20 : slots <= 20 ? 8 : 0;
       return structural + scarcity;
     };
@@ -11423,7 +11587,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       if (span === 2 && period === maxP) return false;
       for (let dp = 0; dp < span; dp++) {
         const p = period + dp;
-        if (isForbiddenForSubject(it.subjKey, day, p)) return false;
+        if (isForbiddenForItem(it, day, p)) return false;
         for (const t of it.teas || []) {
           if (isUnavailableForTeacher(t, day, p)) return false;
           const occ = idx.tea?.[t]?.[day]?.[p] || [];
@@ -11863,7 +12027,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
               for (const c of uit.cls || []) (idx.cls?.[c]?.[day]?.[pp] || []).forEach(x => b1Set.add(x));
             }
             if (!b1Set.size) {
-              // direct place
+              // direct place（置けない時間＝禁則・先生の不可・行事などは、ぶつかる相手がいなくても置かない）
+              if (!canPlace(uid, uit, day, p, idx)) continue;
               placements[uid] = { day, period: p, locked: false };
               addToIdxLocal(uid, uit, placements[uid], idx);
               break outer3;
@@ -12059,7 +12224,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
             if (xspan === 2 && p === mp) continue;
             let ok = true;
             for (let dp = 0; dp < xspan && ok; dp++) {
-              if (isForbiddenForSubject(xit.subjKey, d, p + dp)) ok = false;
+              if (isForbiddenForItem(xit, d, p + dp)) ok = false;
               for (const t of xit.teas || []) { if (isUnavailableForTeacher(t, d, p + dp)) { ok = false; break; } }
             }
             if (ok) scores.push(100 - Math.abs(timeScore(p)) * 0.5);
@@ -12312,7 +12477,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           let ok = true;
           for (let dp = 0; dp < span && ok; dp++) {
             const pp = p + dp;
-            if (isForbiddenForSubject(it.subjKey, day, pp)) { ok = false; break; }
+            if (isForbiddenForItem(it, day, pp)) { ok = false; break; }
             for (const t of it.teas || []) { if (isUnavailableForTeacher(t, day, pp)) { ok = false; break; } }
           }
           if (ok) slots.push({ day, period: p });
@@ -13688,6 +13853,19 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return `${dt.getMonth() + 1}/${dt.getDate()}`;
   }
   function printDayLabel(d) { const t = printDayDate(d); return t ? `${DAYJP[d]}<span class="pt-date">${t}</span>` : DAYJP[d]; }
+  // 行事（学年集会など）: 印刷のこのマスに出す行事。先生の表は、その先生の LHR などが行事の時間ならその行事
+  function printEventAt(kind, key, d, p, ids) {
+    if (!schoolEvents().length) return null;
+    if (kind === 'class') return eventAt(key, d, p);
+    if (kind === 'teacher') for (const id of ids) { const it = state.items[id]; if (!it || !fitsUnderEvent(it)) continue; for (const c of (it.cls || [])) { const ev = eventAt(c, d, p); if (ev) return ev; } }
+    return null;
+  }
+  // 行事のマスの小さい文字: クラスの表は下にある LHR など、先生の表はクラス
+  function printEventSub(kind, ids) {
+    const its = ids.map(id => state.items[id]).filter(Boolean);
+    if (kind === 'teacher') return compactClsLabel([...new Set(its.flatMap(it => it.cls || []))]);
+    return [...new Set(its.filter(fitsUnderEvent).map(it => sheetSubj(it, 'abbr').main))].join('・');
+  }
   function printPaperSize() { return /^a3/.test($('#print-page-orient')?.value || '') ? 'A3' : 'A4'; }
   // 初期の並び: 1行目に科目、2行目に先生（以前は1行目に科目と先生を並べていて、先生が多いと折り返して読みにくかった）。
   // 以前の初期のまま変えていない人も、新しい初期の並びにする
@@ -14276,6 +14454,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         if (p > maxPeriod(d)) { html += `<td class="forbidden"></td>`; continue; }
         // 【4】2連の2コマ目も同じ授業を印刷する（従来は isSpanFill で除外され空欄になっていた）
         const ids = idsInCellForRow(kind, key, d, p, idx);
+        const evH = printEventAt(kind, key, d, p, ids);
+        if (evH) { const sub = printEventSub(kind, ids); html += `<td class="pt-ev" style="${cellStyle}"><div class="pt-ev-name">${escapeHtml(evH.name)}</div>${sub ? `<div class="pt-ev-sub">${escapeHtml(sub)}</div>` : ''}</td>`; continue; }
         if (!ids.length) { html += `<td style="${cellStyle}"></td>`; continue; }
         const lines = ids.map(id => {
           const it = state.items[id];
@@ -15059,6 +15239,16 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         if (skip[d + p]) continue;
         if (p > maxPeriod(d)) { tr += `<td class="ks-none"></td>`; continue; }
         const ids = idsInCellForRow(kind, key, d, p, idx);
+        const evH = printEventAt(kind, key, d, p, ids);
+        if (evH) {
+          // 行事は続く時間を1つのマスにまとめる（昼休みはまたがない）
+          let span = 1;
+          while (p + span <= maxPeriod(d) && !(hasLunch && p + span - 1 === lunch) && printEventAt(kind, key, d, p + span, idsInCellForRow(kind, key, d, p + span, idx)) === evH) { skip[d + (p + span)] = true; span++; }
+          const sub = printEventSub(kind, ids);
+          const fm = Math.min(fitFs(evH.name, subjFs * (span > 1 ? 1.1 : 1), colW - 2), rowH * span * 0.5);
+          tr += `<td class="ks-c ks-ev"${span > 1 ? ` rowspan="${span}"` : ''}><div class="ks-item ks-ev-in"><div class="ks-main" style="font-size:${fm.toFixed(2)}mm">${sheetEsc(evH.name)}</div>${sub ? `<div class="ks-sub" style="font-size:${Math.min(subFs, fm * 0.7).toFixed(2)}mm">${sheetEsc(sub)}</div>` : ''}</div></td>`;
+          continue;
+        }
         // 2連（同じ授業が続けて2時間）は1つのマスにまとめる。ただし昼休みをまたぐ場合はまとめない
         let span = 1;
         if (ids.length === 1 && (state.items[ids[0]]?.span || 1) === 2 && state.placements[ids[0]]?.period === p && p + 1 <= maxPeriod(d) && !(hasLunch && p === lunch)) {
@@ -15144,6 +15334,17 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       for (let i = 0; i < cols.length; i++) {
         const { d, p } = cols[i];
         const ids = idsInCellForRow(kind, key, d, p, idx);
+        const evH = printEventAt(kind, key, d, p, ids);
+        if (evH) {
+          let span = 1;
+          while (i + span < cols.length && cols[i + span].d === d && !(lunch && cols[i + span].p === lunch + 1) && printEventAt(kind, key, d, cols[i + span].p, idsInCellForRow(kind, key, d, cols[i + span].p, idx)) === evH) span++;
+          const W = cw * span - 0.8; const sub = printEventSub(kind, ids);
+          const fm = fit(evH.name, Math.min(mainBase, rowH * (sub ? 0.46 : 0.7)), W);
+          const cls = ['km-c', 'km-ev', p === 1 ? 'km-dstart' : '', (lunch && p === lunch + 1) ? 'km-lunch' : ''].filter(Boolean).join(' ');
+          tr += `<td class="${cls}"${span > 1 ? ` colspan="${span}"` : ''}><div class="km-it"><div class="km-m" style="font-size:${fm.toFixed(2)}mm">${sheetEsc(evH.name)}</div>${sub && rowH >= 4.6 ? `<div class="km-s" style="font-size:${fit(sub, Math.min(subBase, rowH * 0.3), W).toFixed(2)}mm">${sheetEsc(sub)}</div>` : ''}</div></td>`;
+          i += span - 1;
+          continue;
+        }
         let span = 1;
         // 2連は横につなげる（昼休みをまたぐ場合はつなげない）
         if (ids.length === 1 && i + 1 < cols.length && cols[i + 1].d === d && !(lunch && p === lunch)) {
@@ -16483,7 +16684,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const it = state.items[id];
       const plc = state.placements[id];
       for (let dp = 0; dp < (it.span || 1); dp++) {
-        if (isForbiddenForSubject(it.subjKey, plc.day, plc.period + dp)) return true;
+        if (isForbiddenForItem(it, plc.day, plc.period + dp)) return true;
       }
       return false;
     });
@@ -17193,6 +17394,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           flash(`✓ ${targets.length}名の水曜⑤⑥の出勤不可を外しました`);
         });
     });
+    $('#btn-events')?.addEventListener('click', () => openEventsDialog());
     $('#btn-polish')?.addEventListener('click', async (ev) => {
       const b = ev.currentTarget; if (b.disabled) return;
       b.disabled = true; const t = b.textContent; b.textContent = '🧹 改善中…';
@@ -18148,6 +18350,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.placeItem = placeItem;
       window.rebuildItems = rebuildMastersFromRaw;
       window.validatePlacement = validatePlacement;
+      window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;
       window.invalidateIndex = invalidateIndex;
       // 別IIFE（AI提案/問題分析）が素の識別子で参照する第1IIFEヘルパを公開し、

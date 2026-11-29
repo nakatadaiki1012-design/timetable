@@ -539,6 +539,18 @@
             stack.appendChild(badge);
           }
         }
+        // 行事（学年集会など）の時間: クラスの表はその行のクラス、先生の表は担当している授業のクラスで調べる
+        {
+          let ev = null;
+          if (mode === 'class') ev = eventAt(rowKey, day, p);
+          else for (const id of ids) { for (const c of (state.items[id]?.cls || [])) { ev = eventAt(c, day, p); if (ev) break; } if (ev) break; }
+          if (ev) {
+            td.classList.add('ev-cell');
+            const lb = document.createElement('div'); lb.className = 'ev-label'; lb.textContent = ev.name;
+            lb.title = `行事「${ev.name}」（${eventTargetLabel(ev)}）— この時間は LHR・総探などのコマだけ置けます`;
+            stack.insertBefore(lb, stack.firstChild);
+          }
+        }
         td.innerHTML = '';
         td.appendChild(stack);
 
@@ -604,6 +616,7 @@
           const any = ids.find(x => !isSpanFill(x, day, p));
           const menu = [];
           menu.push({ muted: true, label: `${DAYJP[day]}${p}` });
+          menu.push({ label: '📅 ここに行事を入れる（学年集会など）', act: 'cell_event', on: () => openEventsDialog({ day, p, cls: mode === 'class' ? rowKey : null, target: mode === 'class' ? null : 'all' }) });
           if (any) {
             menu.push({ label: 'このコマを在庫へ', act: 'cell_to_stock', on: () => toStock(any) });
             menu.push({ label: 'このコマをロック/解除', act: 'cell_lock', on: () => toggleLock(any) });
@@ -1575,3 +1588,94 @@
     if (_previewSugCleanup) { try { _previewSugCleanup(); } catch { } _previewSugCleanup = null; }
   }
 
+
+  /* =======================
+     📅 行事（学年集会・講演会など）の登録
+     コマではないが、全学年・ある学年の全クラス・選んだクラスの時間を使う予定を入れる
+  ======================= */
+  function eventPlacedConflicts(ev) {
+    // 行事の時間に置かれていて、行事と一緒にできない授業（LHR・総探など以外）
+    const idx = buildIndex(); const out = new Set();
+    for (const c of eventTargetClasses(ev)) for (const p of ev.periods) {
+      for (const id of idsInCellForRow('class', c, ev.day, p, idx)) { const it = state.items[id]; if (it && !fitsUnderEvent(it)) out.add(id); }
+    }
+    return [...out];
+  }
+  function eventUnderLabel(ev) {
+    // 行事の下にある LHR などの名前（重ねて表示する用）
+    const idx = buildIndex(); const names = new Set();
+    for (const c of eventTargetClasses(ev)) for (const p of ev.periods) for (const id of idsInCellForRow('class', c, ev.day, p, idx)) { const it = state.items[id]; if (it && fitsUnderEvent(it)) names.add(state.subjectCfg[it.subjKey]?.abbr || it.subj); }
+    return [...names].join('・');
+  }
+  function openEventsDialog(preset = null) {
+    const classes = getAxisKeys('class');
+    const grades = [...new Set(classes.map(classGradeOf).filter(Boolean))].sort();
+    const days = DAYS.filter(d => maxPeriod(d) > 0);
+    const maxP = Math.max(...days.map(d => maxPeriod(d)));
+    const pOpts = (sel) => Array.from({ length: maxP }, (_, i) => `<option value="${i + 1}"${i + 1 === sel ? ' selected' : ''}>${i + 1}限</option>`).join('');
+    const pre = preset || {};
+    const preTarget = pre.target || (pre.cls && classGradeOf(pre.cls) ? 'g' + classGradeOf(pre.cls) : 'all');
+    const html = `
+      <div class="ev-dlg">
+        <div class="muted small" style="margin-bottom:8px">学年集会・講演会・全校集会などを、全学年／学年の全クラス／選んだクラスに入れます。<br>その時間には LHR・総探などのコマだけ置けます（ほかの授業は自動配置でも入りません）。印刷にも名前が出ます。</div>
+        <div id="ev-list" class="ev-list"></div>
+        <div class="ev-form">
+          <div class="ev-row"><label>名前</label><input id="ev-name" class="mini-input" list="ev-name-list" placeholder="例: 学年集会" value="${escapeAttr(pre.name || '')}" style="flex:1;min-width:140px">
+            <datalist id="ev-name-list"><option>学年集会</option><option>全校集会</option><option>講演会</option><option>生徒総会</option><option>避難訓練</option><option>進路説明会</option><option>球技大会</option></datalist></div>
+          <div class="ev-row"><label>いつ</label>
+            <select id="ev-day" class="sel mini">${days.map(d => `<option value="${d}"${d === pre.day ? ' selected' : ''}>${DAYJP[d]}曜</option>`).join('')}</select>
+            <select id="ev-p1" class="sel mini">${pOpts(pre.p || 1)}</select> 〜 <select id="ev-p2" class="sel mini">${pOpts(pre.p || 1)}</select></div>
+          <div class="ev-row"><label>だれ</label>
+            <select id="ev-target" class="sel mini"><option value="all">全学年（全クラス）</option>${grades.map(g => `<option value="g${g}"${preTarget === 'g' + g ? ' selected' : ''}>${g}年 全クラス</option>`).join('')}<option value="list"${preTarget === 'list' ? ' selected' : ''}>クラスを選ぶ</option></select></div>
+          <div id="ev-classes" class="ev-classes" style="display:none">${classes.map(c => `<label class="ev-cb"><input type="checkbox" value="${escapeAttr(c)}"${pre.cls === c ? ' checked' : ''}>${escapeHtml(c)}</label>`).join('')}</div>
+          <div class="ev-row"><span class="spacer"></span><button id="ev-add" class="btn primary">＋ この行事を入れる</button></div>
+          <div id="ev-msg" class="small" style="min-height:1.4em"></div>
+        </div>
+      </div>`;
+    const commit = (evs, reason) => { pushHistory(reason); state.settings.events = evs; invalidateIndex(); markDirty(reason); rerenderAll(); };
+    const drawList = () => {
+      const box = document.getElementById('ev-list'); if (!box) return;
+      const evs = schoolEvents();
+      if (!evs.length) { box.innerHTML = '<div class="muted small">まだ行事はありません</div>'; return; }
+      box.innerHTML = evs.map(ev => {
+        const ps = ev.periods; const when = `${DAYJP[ev.day]}曜 ${ps.length > 1 ? `${ps[0]}〜${ps[ps.length - 1]}` : ps[0]}限`;
+        const bad = eventPlacedConflicts(ev); const under = eventUnderLabel(ev);
+        return `<div class="ev-item" data-id="${escapeAttr(ev.id)}"><span class="ev-tag">📅</span><b>${escapeHtml(ev.name)}</b><span>${when}</span><span class="muted">${escapeHtml(eventTargetLabel(ev))}</span>${under ? `<span class="muted small">（${escapeHtml(under)}の時間）</span>` : ''}
+          ${bad.length ? `<span class="ev-bad">⚠ ほかの授業 ${bad.length}コマ <button class="btn secondary mini ev-stock">在庫へ戻す</button></span>` : ''}
+          <span class="spacer"></span><button class="btn secondary mini ev-del">消す</button></div>`;
+      }).join('');
+      box.querySelectorAll('.ev-del').forEach(b => b.onclick = () => { const id = b.closest('.ev-item').dataset.id; commit(schoolEvents().filter(e => e.id !== id), 'eventDel'); drawList(); });
+      box.querySelectorAll('.ev-stock').forEach(b => b.onclick = () => {
+        const ev = schoolEvents().find(e => e.id === b.closest('.ev-item').dataset.id); if (!ev) return;
+        const ids = eventPlacedConflicts(ev); const locked = ids.filter(id => state.placements[id]?.locked);
+        pushHistory('eventToStock');
+        for (const id of ids) if (!state.placements[id]?.locked) state.placements[id] = null;
+        invalidateIndex(); markDirty('eventToStock'); rerenderAll(); drawList();
+        flash(`${ids.length - locked.length}コマを在庫へ戻しました${locked.length ? `（ロック中の${locked.length}コマはそのまま）` : ''}`);
+      });
+    };
+    showModalHTML('📅 行事（学年集会・講演会など）', html, null, '閉じる', null, () => {
+      const tSel = document.getElementById('ev-target'); const cBox = document.getElementById('ev-classes');
+      const sync = () => { cBox.style.display = tSel.value === 'list' ? '' : 'none'; };
+      tSel.onchange = sync; sync();
+      drawList();
+      document.getElementById('ev-add').onclick = () => {
+        const msg = document.getElementById('ev-msg');
+        const name = document.getElementById('ev-name').value.trim();
+        const day = document.getElementById('ev-day').value;
+        let p1 = +document.getElementById('ev-p1').value, p2 = +document.getElementById('ev-p2').value; if (p2 < p1) [p1, p2] = [p2, p1];
+        const target = tSel.value;
+        const picked = [...cBox.querySelectorAll('input:checked')].map(x => x.value);
+        if (!name) { msg.textContent = '名前を入れてください'; msg.className = 'small ev-bad'; return; }
+        if (target === 'list' && !picked.length) { msg.textContent = 'クラスを選んでください'; msg.className = 'small ev-bad'; return; }
+        const periods = []; for (let p = p1; p <= Math.min(p2, maxPeriod(day)); p++) periods.push(p);
+        if (!periods.length) { msg.textContent = 'その曜日にその時限はありません'; msg.className = 'small ev-bad'; return; }
+        const ev = { id: 'ev' + Date.now().toString(36), name, day, periods, target, classes: target === 'list' ? picked : [] };
+        commit([...schoolEvents(), ev], 'eventAdd');
+        const bad = eventPlacedConflicts(ev);
+        msg.className = 'small'; msg.textContent = bad.length ? `入れました。この時間にほかの授業が ${bad.length}コマ あります（「在庫へ戻す」で外せます）` : '入れました';
+        document.getElementById('ev-name').value = '';
+        drawList();
+      };
+    });
+  }

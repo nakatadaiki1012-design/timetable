@@ -251,6 +251,51 @@
     const arr = scfg.fixedForbid?.[day] || [];
     return arr.includes(period);
   }
+  /* ===== 行事（学年集会・講演会など）=====
+     授業（コマ）ではないが、そのクラスのその時間を使う予定。
+     state.settings.events = [{id, name, day, periods:[5,6], target:'all'|'g1'|'list', classes:[...]}]
+     ・行事の時間には、LHR・総探・行事などのコマだけ置ける（ほかの授業は置けない）
+     ・画面と印刷では、その時間に行事の名前を出す */
+  function schoolEvents() { const a = state.settings && state.settings.events; return Array.isArray(a) ? a : []; }
+  function classGradeOf(c) { const m = /^(\d+)/.exec(String(c)); return m ? m[1] : ''; }
+  function eventTargetClasses(ev) {
+    const all = getAxisKeys('class');
+    const t = String(ev.target || 'all');
+    // 全学年: 「1-1」のような学年のあるクラスだけ（進路G などの会議の集まりは入れない）
+    if (t === 'all') { const real = all.filter(c => classGradeOf(c)); return real.length ? real : all; }
+    if (/^g\d+$/.test(t)) return all.filter(c => classGradeOf(c) === t.slice(1));
+    const want = new Set(ev.classes || []);
+    return all.filter(c => want.has(c));
+  }
+  function eventTargetLabel(ev) {
+    const t = String(ev.target || 'all');
+    if (t === 'all') return '全学年';
+    if (/^g\d+$/.test(t)) return `${t.slice(1)}年 全クラス`;
+    return (ev.classes || []).join('・');
+  }
+  let _evMap = null, _evRef = null, _evN = -1;
+  function eventMap() {
+    const evs = schoolEvents(); const n = Object.keys(state.items).length;
+    if (_evMap && _evRef === evs && _evN === n) return _evMap;
+    _evRef = evs; _evN = n; _evMap = {};
+    for (const ev of evs) {
+      if (!ev || !ev.day) continue;
+      for (const c of eventTargetClasses(ev)) for (const p of (ev.periods || [])) _evMap[c + '|' + ev.day + '|' + p] = ev;
+    }
+    return _evMap;
+  }
+  function eventAt(cls, day, p) { if (!schoolEvents().length) return null; return eventMap()[cls + '|' + day + '|' + p] || null; }
+  // 行事の時間に置いてよいコマ（LHR・総探・行事など）
+  function fitsUnderEvent(it) {
+    const name = String(it.subjKey || '') + ' ' + String(it.subj || '') + ' ' + String(it.realSubj || '');
+    return /LHR|ＬＨＲ|ホームルーム|(^|\s)HR|総合的な探究|探究の時間|総探|^総合|\s総合|行事/.test(name);
+  }
+  function eventBlocking(it, day, p) {
+    if (!schoolEvents().length || !it || fitsUnderEvent(it)) return null;
+    for (const c of (it.cls || [])) { const ev = eventAt(c, day, p); if (ev) return { ev, cls: c }; }
+    return null;
+  }
+  function isForbiddenForItem(it, day, p) { return isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p); }
   function isUnavailableForTeacher(tea, day, period) {
     const tcfg = state.teacherCfg[tea] || {};
     // v43: allowedMode — only listed slots are allowed; everything else is unavailable
@@ -279,6 +324,10 @@
     // fixed forbid
     for (let dp = 0; dp < it.span; dp++) {
       if (isForbiddenForSubject(it.subjKey, day, period + dp)) blocks.push(jisenRule(it.subjKey) ? `自選は${(jisenRule(it.subjKey).day && DAYJP[jisenRule(it.subjKey).day]) || '指定の曜日'}の最後のコマにしか置けません` : `固定禁則: ${DAYJP[day]}${period + dp}`);
+    }
+    for (let dp = 0; dp < it.span; dp++) {
+      const eb = eventBlocking(it, day, period + dp);
+      if (eb) blocks.push(`行事「${eb.ev.name}」の時間です: ${eb.cls} ${DAYJP[day]}${period + dp}`);
     }
     for (const tea of it.teas) {
       for (let dp = 0; dp < it.span; dp++) {
@@ -994,7 +1043,7 @@
         const p = p0 + dp;
         if (p < 1 || p > mp) pen += 40;
         if (it.span === 2 && p0 === mp) pen += 40;
-        if (isForbiddenForSubject(it.subjKey, d, p)) pen += 25;
+        if (isForbiddenForItem(it, d, p)) pen += 25;
         for (const tea of (it.teas || [])) {
           if (isUnavailableForTeacher(tea, d, p)) pen += 25;
         }
@@ -1227,7 +1276,7 @@
         const p = p0 + dp;
         if (p < 1 || p > mp) pen += 40;
         if (it.span === 2 && p0 === mp) pen += 40;
-        if (isForbiddenForSubject(it.subjKey, d, p)) pen += 25;
+        if (isForbiddenForItem(it, d, p)) pen += 25;
         for (const tea of (it.teas || [])) if (isUnavailableForTeacher(tea, d, p)) pen += 25;
       }
       for (let dp = 0; dp < span; dp++) {

@@ -445,6 +445,7 @@
           flash(`✓ ${targets.length}名の水曜⑤⑥の出勤不可を外しました`);
         });
     });
+    $('#btn-events')?.addEventListener('click', () => openEventsDialog());
     $('#btn-polish')?.addEventListener('click', async (ev) => {
       const b = ev.currentTarget; if (b.disabled) return;
       b.disabled = true; const t = b.textContent; b.textContent = '🧹 改善中…';
@@ -1400,6 +1401,7 @@
       window.placeItem = placeItem;
       window.rebuildItems = rebuildMastersFromRaw;
       window.validatePlacement = validatePlacement;
+      window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;
       window.invalidateIndex = invalidateIndex;
       // 別IIFE（AI提案/問題分析）が素の識別子で参照する第1IIFEヘルパを公開し、

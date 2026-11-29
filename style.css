@@ -7348,3 +7348,30 @@ td.cell-suggest-from, td.cell-suggest-to, .timetable td.cell-suggest-from, .time
 /* 曜日の横の日付（任意） */
 .pt-date { font-size: .7em; font-weight: 500; margin-left: .3em; opacity: .85; letter-spacing: 0; }
 .km-day .pt-date { font-size: .6em; }
+
+/* ===== 行事（学年集会・講演会など） ===== */
+.timetable td.ev-cell { background-image: repeating-linear-gradient(135deg, rgba(245,158,11,.10) 0 6px, transparent 6px 12px); }
+.ev-label { font-size: 10px; font-weight: 700; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 4px; padding: 0 4px; margin: 1px 1px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
+.ev-dlg { min-width: min(560px, 86vw); text-align: left; }
+.ev-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; max-height: 34vh; overflow: auto; }
+.ev-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 8px; border: 1px solid #fcd34d; background: #fffbeb; border-radius: 8px; font-size: 13px; }
+.ev-item .spacer, .ev-row .spacer { flex: 1; }
+.ev-bad { color: #b91c1c; font-weight: 600; }
+.ev-form { border-top: 1px solid #e2e8f0; padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.ev-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ev-row > label { width: 3em; font-weight: 700; font-size: 13px; color: #475569; }
+.ev-classes { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 6px 8px; background: #f8fafc; border-radius: 8px; max-height: 20vh; overflow: auto; }
+.ev-cb { font-size: 13px; display: inline-flex; align-items: center; gap: 3px; }
+.btn.mini { padding: 1px 8px; font-size: 12px; }
+/* 印刷 */
+.ks-sheet td.ks-ev { background: #fef3c7 !important; }
+.ks-sheet.ks-mono td.ks-ev, .ks-sheet.ks-mono td.km-ev { background: #f1f5f9 !important; }
+.ks-sheet td.km-ev { background: #fef3c7 !important; }
+.ks-ev-in { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.ks-ev .ks-main, .km-ev .km-m { font-weight: 800; color: #78350f; letter-spacing: .08em; }
+.ks-mono .ks-ev .ks-main, .ks-mono .km-ev .km-m { color: #0f172a; }
+td.pt-ev { background: #fef3c7; text-align: center; vertical-align: middle; }
+.pt-ev-name { font-weight: 800; font-size: 1.1em; }
+.pt-ev-sub { font-size: .75em; color: #475569; }
+@media print { .ks-sheet td.ks-ev, .ks-sheet td.km-ev, td.pt-ev { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+.timetable td.ev-cell .cell-stack > .ev-label:only-child { font-size: 12px; white-space: normal; text-align: center; padding: 6px 2px; margin-top: 4px; }

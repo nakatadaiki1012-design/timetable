@@ -388,7 +388,7 @@
         for (let dp = 0; dp < span && ok; dp++) {
           const pp = p + dp;
           if (pp > maxP) { ok = false; break; }
-          if (isForbiddenForSubject(it.subjKey, d, pp)) { ok = false; break; }
+          if (isForbiddenForItem(it, d, pp)) { ok = false; break; }
           for (const t of it.teas || []) {
             if (isUnavailableForTeacher(t, d, pp)) { ok = false; break; }
             if ((idx.tea?.[t]?.[d]?.[pp] || []).length) { ok = false; break; }
@@ -541,7 +541,7 @@
     if (span === 2 && period === maxP) return false;
     for (let dp = 0; dp < span; dp++) {
       const p = period + dp;
-      if (typeof isForbiddenForSubject === 'function' && isForbiddenForSubject(it.subjKey, day, p)) return false;
+      if (typeof isForbiddenForSubject === 'function' && isForbiddenForItem(it, day, p)) return false;
       for (const t of it.teas || []) {
         if (typeof isUnavailableForTeacher === 'function' && isUnavailableForTeacher(t, day, p)) return false;
         const occ = (idx.tea?.[t]?.[day]?.[p] || []).filter(x => x !== id);
@@ -654,7 +654,7 @@
               let ok = true;
               for (let dp = 0; dp < (it.span || 1) && ok; dp++) {
                 const pp = p + dp;
-                if (isForbiddenForSubject(it.subjKey, d, pp)) ok = false;
+                if (isForbiddenForItem(it, d, pp)) ok = false;
                 for (const tea of it.teas || []) { if (isUnavailableForTeacher(tea, d, pp)) ok = false; }
               }
               if (ok) c++;
@@ -678,7 +678,7 @@
             let ok = true;
             for (let dp = 0; dp < (it.span || 1) && ok; dp++) {
               const pp = p + dp;
-              if (isForbiddenForSubject(it.subjKey, d, pp)) { ok = false; break; }
+              if (isForbiddenForItem(it, d, pp)) { ok = false; break; }
               for (const tea of it.teas || []) {
                 if (isUnavailableForTeacher(tea, d, pp)) { ok = false; break; }
                 if ((idx.tea?.[tea]?.[d]?.[pp] || []).length) { ok = false; break; }

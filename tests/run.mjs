@@ -383,6 +383,32 @@ await test('印刷（細かく調整する）: 1頁1クラス/1教員が紙い�
   await pg.close2();
 });
 
+await test('行事（学年集会など）: 入れた時間はほかの授業が置けず、自動配置でも入らず、印刷に名前が出る', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(400);
+  await pg.click('#btn-events'); await pg.waitForTimeout(300);
+  await pg.fill('#ev-name', '講演会'); await pg.selectOption('#ev-day', 'Mon'); await pg.selectOption('#ev-p1', '1'); await pg.selectOption('#ev-p2', '2'); await pg.selectOption('#ev-target', 'all');
+  await pg.click('#ev-add'); await pg.waitForTimeout(300);
+  const evs = await pg.evaluate(() => state.settings.events);
+  assert(evs.length === 1 && evs[0].periods.join() === '1,2', '行事が入っていない: ' + JSON.stringify(evs));
+  // その時間の授業を在庫へ戻す
+  if (await pg.$('.ev-stock')) { await pg.click('.ev-stock'); await pg.waitForTimeout(300); }
+  await pg.evaluate(() => document.getElementById('modal-ok').click());
+  const inEvent = () => pg.evaluate(() => { const n = []; for (const id in state.placements) { const p = state.placements[id]; if (p && p.day === 'Mon' && p.period + (state.items[id].span || 1) - 1 >= 1 && p.period <= 2 && !p.locked && !fitsUnderEvent(state.items[id])) n.push(state.items[id].subj + '@' + p.period); } return n.length ? n.join(',') : 0; });
+  assert(await inEvent() === 0, '在庫へ戻した後も、行事の時間に授業が残っている');
+  await pg.evaluate(() => document.getElementById('btn-ai').click()); await pg.waitForTimeout(4000);
+  assert(await inEvent() === 0, '自動配置で行事の時間に授業が入った: ' + await inEvent());
+  assert(await pg.$('.timetable td.ev-cell .ev-label'), '作成画面に行事の名前が出ていない');
+  await pg.evaluate(() => document.getElementById('tab-print').click()); await pg.waitForTimeout(400);
+  for (const t of ['sheet-class', 'sheet-all-class', 'class-paged']) {
+    await pg.selectOption('#print-type', t); await pg.waitForTimeout(500);
+    const txt = await pg.evaluate(() => [...document.querySelectorAll('.ks-ev,.km-ev,.pt-ev')].map(e => e.textContent).join(''));
+    assert(/講演会/.test(txt), t + ' の印刷に行事の名前が出ていない');
+  }
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('印刷（すぐ使える時間割表）: 線の「はっきり」と「細め」で、線の太さが実際に変わる', async () => {
   const pg = await openApp();
   await pg.evaluate(() => document.getElementById('tab-print').click()); await pg.waitForTimeout(400);
