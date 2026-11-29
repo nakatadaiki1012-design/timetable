@@ -13680,8 +13680,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   // 用紙の選択（A4 横/縦・A3 横/縦）から、向きと大きさを取り出す
   function printOrient() { return /portrait/.test($('#print-page-orient')?.value || '') ? 'portrait' : 'landscape'; }
   function printPaperSize() { return /^a3/.test($('#print-page-orient')?.value || '') ? 'A3' : 'A4'; }
+  // 初期の並び: 1行目に科目、2行目に先生（以前は1行目に科目と先生を並べていて、先生が多いと折り返して読みにくかった）。
+  // 以前の初期のまま変えていない人も、新しい初期の並びにする
   function ensurePrintLayoutDefaults() {
-    state.ui.printLayout ||= { l1: ['subjAbbr', 'teaAbbr', ''], l2: ['room', '', ''] };
+    const L = state.ui.printLayout;
+    const sig = L ? JSON.stringify([(L.l1 || []).filter(Boolean), (L.l2 || []).filter(Boolean)]) : '';
+    if (!L || sig === JSON.stringify([['subjAbbr', 'teaAbbr'], ['room']]) || sig === JSON.stringify([['subjAbbr', 'teaAbbr'], []])) {
+      state.ui.printLayout = { l1: ['subjAbbr', '', ''], l2: ['teaAbbr', '', ''] };
+    }
   }
   function populatePrintLayoutSelects() {
     const ids = ['pl1-1', 'pl1-2', 'pl1-3', 'pl1-4', 'pl2-1', 'pl2-2', 'pl2-3'];
@@ -13712,8 +13718,16 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
   function formatPrintToken(tok, it) {
     const sc = state.subjectCfg[it.subjKey] || {};
-    const subjAbbr = (sc.abbr || it.subj || '').trim();
-    const subjFull = (it.subj || it.subjKey || '').trim();
+    // 選択授業などの管理用コード（数学Ⅰ12・日世226 など）は、元の科目名で印刷する
+    let subjAbbr = (sc.abbr || it.subj || '').trim();
+    let subjFull = (it.subj || it.subjKey || '').trim();
+    if (it.realSubj) {
+      try {
+        const a = sheetSubj(it, 'abbr'), f = sheetSubj(it, 'full');
+        subjAbbr = a.isChoice ? `選択(${a.sub})` : a.main;
+        subjFull = f.isChoice ? `選択(${f.sub})` : f.main;
+      } catch (e) { }
+    }
     const dept = (sc.dept || '').trim();
     const teas = Array.isArray(it.teas) ? it.teas : [];
     const clsArr = Array.isArray(it.cls) ? it.cls : [];
@@ -13891,7 +13905,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const orient = printOrient();
     let pStyle = document.getElementById('print-page-style');
     if (!pStyle) { pStyle = document.createElement('style'); pStyle.id = 'print-page-style'; document.head.appendChild(pStyle); }
-    pStyle.textContent = `@media print { @page { size: ${printPaperSize()} ${orient}; } }`;
+    pStyle.textContent = `@media print { @page { size: ${printPaperSize()} ${orient}; margin: 10mm; } }`;
 
     // v45.2: align + font family — UI select の値を state に読み込む（逆向きにしない）
     // state → UI への上書きは初回のみ（_initialized フラグで管理）
@@ -13957,17 +13971,37 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     // 1頁1エンティティ モード
     if (type === 'class-paged' || type === 'teacher-paged') {
       const baseType = type === 'class-paged' ? 'class' : 'teacher';
-      const keys2 = getAxisKeys(baseType);
+      // 授業が1つもない行（「(未)」や会議だけの名前など）は印刷しない
+      const keys2 = getAxisKeys(baseType).filter(k => DAYS.some(d => { for (let p = 1; p <= maxPeriod(d); p++) if (idsInCellForRow(baseType, k, d, p, idx).length) return true; return false; }));
+      // 紙の大きさ（余白10mm）。表は紙の高さいっぱいに広げる
+      const a3 = printPaperSize() === 'A3', land = printOrient() === 'landscape';
+      const PW = land ? (a3 ? 420 : 297) : (a3 ? 297 : 210), PH = land ? (a3 ? 297 : 210) : (a3 ? 420 : 297);
+      const pageH = PH - 20 - 4; // 紙の高さ − 上下の余白 − ゆとり（ぴったりだと端数で次のページにはみ出す）
+      // 文字の大きさを自分で決めていない時は、紙とコマ数から自動で決める
+      const autoFont = !(state.ui.printFontSizePx > 0);
+      const colMm = (PW - 20 - 14) / DAYS.length;
+      let rowMm = (pageH - 18 - 9) / maxP;
+      const fsAuto = Math.round(Math.max(11, Math.min(rowMm * 3.78 * 0.24, colMm * 3.78 * 0.15, a3 ? 28 : 22)));
+      const rowPx = Math.floor(rowMm * 3.78); // 1行の高さ。全部の行を同じ高さにする（中身の多い行だけ背が高くならないように）
+      const fsUse = autoFont ? fsAuto : fontSize;
+      const titleUse = (state.ui.printTitleFontSizePx > 0) ? titleFontSize : Math.round(fsUse * 1.9);
+      // 見出し（タイトル行・曜日の行）の高さを引いて、残りを時限の数で割る
+      const headMm = titleUse / 3.78 + 5, theadMm = ((state.ui.printHeaderFontSizePx > 0 ? state.ui.printHeaderFontSizePx : fsUse) * 1.9) / 3.78 + 1.5;
+      rowMm = (pageH - headMm - theadMm - 2) / maxP;
+      const school = state.settings.schoolName || '';
       let html2 = '';
       for (let i = 0; i < keys2.length; i++) {
         const key = keys2[i];
-        html2 += `<div class="print-page-break" style="${i > 0 ? 'page-break-before:always;' : ''}margin-bottom:12px;">
-          <h3 class="print-card-title" style="font-family:${fontFamilyCSS0};font-size:${titleFontSize}px;margin:0 0 6px">${escapeHtml(key)}</h3>
-          ${printTableHTML(baseType, key, idx, maxP, opt, layout, cellH, fontSize, 1, colW)}
+        let hours = 0; for (const d of DAYS) for (let p = 1; p <= maxPeriod(d); p++) if (idsInCellForRow(baseType, key, d, p, idx).length) hours++;
+        const title = baseType === 'class' ? sheetClassTitle(key) : `${key} 先生`;
+        html2 += `<div class="print-page-break pt-page" style="${i > 0 ? 'page-break-before:always;' : ''}height:${pageH}mm;font-family:${fontFamilyCSS0}">
+          <div class="pt-head"><h3 class="print-card-title" style="font-size:${titleUse}px">${escapeHtml(title)}</h3><span class="pt-school">${escapeHtml(school)}</span><span class="pt-hours">週 ${hours} 時間</span></div>
+          ${printTableHTML(baseType, key, idx, maxP, opt, layout, rowPx, fsUse, 1, colW)}
         </div>`;
       }
       area.innerHTML = html2 || '<div class="card">データなし</div>';
       initPrintResize();
+      fitPtPages(area);
       return;
     }
 
@@ -14003,6 +14037,23 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     initPrintResize();
   }
 
+  // 1つのマスに授業が多くて表が紙の枠からはみ出した時は、その表だけ文字を少しずつ小さくして収める
+  function fitPtPages(area) {
+    const pages = [...area.querySelectorAll('.pt-page')];
+    for (let round = 0; round < 8; round++) {
+      const over = pages.filter(p => { const t = p.querySelector('table'); return t && t.getBoundingClientRect().bottom > p.getBoundingClientRect().bottom + 0.5; });
+      if (!over.length) return;
+      for (const p of over) {
+        const t = p.querySelector('table');
+        const fs = parseFloat(t.style.fontSize) || parseFloat(getComputedStyle(t).fontSize) || 12;
+        if (fs <= 7) continue;
+        t.style.fontSize = Math.max(7, fs * 0.9).toFixed(1) + 'px';
+        t.querySelectorAll('td').forEach(td => { td.style.height = '0'; }); // 行の高さは表の高さ（紙）に合わせて自動で分ける
+        const head = p.querySelector('.pt-head');
+        t.style.height = Math.floor(p.clientHeight - (head ? head.offsetHeight + 6 : 0) - 2) + 'px'; // 枠からタイトル行を引いた高さ
+      }
+    }
+  }
   /* ── ドラッグによる列幅・行高さ変更 ── */
   function initPrintResize() {
     const area = document.getElementById('print-area');
@@ -14182,6 +14233,15 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     flash(`${a3 ? 'A3' : 'A4'}${land ? '横' : '縦'}の1枚に合わせました（列幅${dayColW}px・行の高さ${rowH}px・文字${fs}px）`);
   }
   function printTableHTML(kind, key, idx, maxP, opt, layout, cellH = 46, fontSize = 12, printCols = 1, colW = 0) {
+    // 表の種類に合わせて書く項目を読み替える（その表の持ち主の名前を、全部のマスに書かないように）
+    //   先生の表: 先生の名前 → クラス　／　クラスの表: クラス → 書かない
+    if (layout && (kind === 'teacher' || kind === 'class')) {
+      const fix = (arr) => (arr || []).map(t => kind === 'teacher' ? ((t === 'teaAbbr' || t === 'teaFull') ? 'cls' : t) : (t === 'cls' ? '' : t)).filter((t, i, a) => t && a.indexOf(t) === i);
+      layout = { l1: fix(layout.l1), l2: fix(layout.l2) };
+      // 先生の表では、1行目にクラスを大きく、2行目に科目など
+      if (kind === 'teacher') { const rest = layout.l1.concat(layout.l2).filter(t => t !== 'cls'); layout = { l1: ['cls'], l2: rest.filter((t, i, a) => a.indexOf(t) === i) }; }
+      opt = { ...opt, showCls: true };
+    }
     const align = state.ui.printAlign || 'center';
     const fontFam = state.ui.printFontFamily || 'system';
     const fontFamilyCSS = _printFontCSS(fontFam);
@@ -14200,8 +14260,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       ? `<colgroup><col style="width:40px">${DAYS.map(() => `<col style="min-width:${colW}px">`).join('')}</colgroup>`
       : `<colgroup><col style="width:8%">${DAYS.map(() => `<col style="width:${dayColPct}%">`).join('')}</colgroup>`;
     let html = `<table class="t2" style="min-width:${minW}px;width:100%;font-size:${fontSize}px;font-family:${fontFamilyCSS};table-layout:fixed">${colgroupHTML}<thead><tr><th style="${hStyle}">時限</th>${DAYS.map(d => `<th style="${hStyle}">${DAYJP[d]}</th>`).join('')}</tr></thead><tbody>`;
+    const lunchAfter = Number(state.settings.lunchAfter || 0);
     for (let p = 1; p <= maxP; p++) {
-      html += `<tr><th style="${hStyle}">${p}</th>`;
+      html += `<tr${lunchAfter && p === lunchAfter && p < maxP ? ' class="pt-lunch"' : ''}><th style="${hStyle}">${p}</th>`;
       for (const d of DAYS) {
         if (p > maxPeriod(d)) { html += `<td class="forbidden"></td>`; continue; }
         // 【4】2連の2コマ目も同じ授業を印刷する（従来は isSpanFill で除外され空欄になっていた）
