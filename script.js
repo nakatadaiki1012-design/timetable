@@ -691,6 +691,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       classPeriodOverride: {}, // clsKey -> {Mon:6, Tue:6, ...}  per-class time limit
       lunchAfter: 4,
       events: [],               // 行事（学年集会・講演会など）[{id,name,day,periods,target,classes}]
+      ruleWeights: {},          // ルールの点数の重み（空なら初期値）{hp:500, sd:300, ...}
       roomConflict: true,
       teaDefaultMaxDaily: null,
       teaDefaultMaxConsec: 4
@@ -784,6 +785,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       if (state.settings.periodsByDay[d] !== ok) { state.settings.periodsByDay[d] = ok; fix.settings++; }
     }
     if (!_isObj(state.settings.classPeriodOverride)) { state.settings.classPeriodOverride = {}; fix.settings++; }
+    if (!_isObj(state.settings.ruleWeights)) { state.settings.ruleWeights = {}; fix.settings++; }
     if (!Array.isArray(state.settings.events)) { state.settings.events = []; fix.settings++; }
     {
       const evs = state.settings.events.filter(e => _isObj(e) && _VALID_DAYS.includes(e.day) && String(e.name || '').trim())
@@ -4538,6 +4540,97 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     }, delayMs);
   }
 
+
+  /* =======================
+     ルールの点数表（「ルール重視の自動改善」で使う）
+     時間割の「好ましくない所」を数えて、1件ごとの重み（点）を掛けて合計する。点数が小さいほど良い時間割。
+     重みは学校設定の「ルールの点数」で変えられる（0 にするとそのルールは数えない）。
+     ※ 重なり・禁則などの「違反」はここでは数えない（違反は別に 0 を守る）
+  ======================= */
+  const RULE_DEFS = [
+    { key: 'hp', w: 500, name: '保健と体育が同じクラスで続く', note: '昼休みをはさむならOK' },
+    { key: 'sd', w: 300, name: '同じ授業がクラスで同じ日に2回', note: '2回目から1件' },
+    { key: 'f6', w: 300, name: '先生の1日6コマ以上', note: '5コマを超えた分。会議も授業と同じに数える' },
+    { key: 'spd', w: 150, name: '先生の曜日差（多い日−少ない日）が3以上', note: '差−2 を1件。出勤できる曜日だけで比べる' },
+    { key: 'r4', w: 120, name: '先生の4時間連続', note: '5連続なら2件。昼休みで切れる。会議も含める' },
+    { key: 'mas', w: 60, name: '音楽・美術で違う学年の授業が続く', note: '同じ先生。昼休みをはさむならOK' },
+    { key: 'f5', w: 40, name: '先生の1日5コマ', note: '7時間ある曜日と、会議のある日は除く' },
+    { key: 'spr', w: 20, name: '週2回以上の授業が続いた曜日に固まる', note: '続いた曜日の組が、避けられない数を超えた分' },
+    { key: 'fb', w: 15, name: '同じ授業の1時間目が2回以上', note: '2回目から1件' },
+    { key: 'ab', w: 15, name: '同じ授業の午後が半分より多い', note: '半分を超えた分' },
+    { key: 'r3', w: 12, name: '先生の3時間連続', note: '昼休みで切れる' },
+    { key: 'bal', w: 10, name: '先生の曜日ごとのコマ数のばらつき', note: '分散（ばらつきの大きさ）× 重み' },
+  ];
+  function ruleWeights() {
+    const w = {}; const cfg = (state.settings && state.settings.ruleWeights) || {};
+    for (const r of RULE_DEFS) { const v = Number(cfg[r.key]); w[r.key] = Number.isFinite(v) && v >= 0 ? v : r.w; }
+    return w;
+  }
+  // 会議（校務分掌・グループ会議など）: 「1-1」のような実クラスでないクラスだけのコマ
+  const _isRealClass = (c) => /^\d+-\d+$/.test(String(c));
+  function isMeetingItem(it) { return !(it.cls || []).length || !(it.cls || []).every(_isRealClass); }
+  // placements: 調べる配置（省略で今の配置）。detail=true なら内訳 { total, rules:{key:{count, points}} }
+  function ruleScore(placements = state.placements, detail = false, weights = null) {
+    const W = weights || ruleWeights();
+    const IT = state.items; const LUNCH = Number(state.settings.lunchAfter || 0);
+    const days = DAYS.filter(d => maxPeriod(d) > 0);
+    const cnt = {}; for (const r of RULE_DEFS) cnt[r.key] = 0;
+    const td = {}, meetDay = {}, ma = {}, g = {}, hg = {};
+    for (const id in IT) {
+      const p = placements[id]; if (!p || !p.day) continue;
+      const it = IT[id]; const span = it.span || 1;
+      const mt = isMeetingItem(it), isMA = !mt && /音楽|美術|^音|^美/.test(it.subj || '');
+      for (const t of (it.teas || [])) {
+        const k = t + '|' + p.day;
+        for (let q = 0; q < span; q++) { (td[k] ||= []).push(p.period + q); if (isMA) (ma[k] ||= []).push([p.period + q, String(it.cls[0]).split('-')[0]]); }
+        if (mt) meetDay[k] = 1;
+      }
+      if (mt) continue;
+      const gk = it.subjKey + '|' + (it.cls || []).join(',');
+      const o = (g[gk] ||= { n: 0, f: 0, a: 0, days: {} });
+      o.n++; if (p.period === 1) o.f++; if (LUNCH && p.period > LUNCH) o.a++; o.days[p.day] = (o.days[p.day] || 0) + 1;
+      const hk = /保健/.test(it.subj || '') ? 'H' : /体育/.test(it.subj || '') ? 'T' : null;
+      if (hk) for (const c of it.cls) for (let q = 0; q < span; q++) (hg[c + '|' + p.day] ||= []).push([p.period + q, hk]);
+    }
+    // 先生ごと・曜日ごと
+    const perT = {};
+    for (const k in td) {
+      const ps = [...new Set(td[k])].sort((a, b) => a - b); const [t, day] = k.split('|');
+      (perT[t] ||= {})[day] = ps.length;
+      if (ps.length >= 6) cnt.f6 += ps.length - 5;
+      else if (ps.length === 5 && maxPeriod(day) < 7 && !meetDay[k]) cnt.f5++;
+      let run = 1;
+      for (let i = 1; i < ps.length; i++) {
+        run = (ps[i] === ps[i - 1] + 1 && ps[i - 1] !== LUNCH) ? run + 1 : 1;
+        if (run === 3) cnt.r3++; if (run >= 4) cnt.r4++;
+      }
+    }
+    for (const k in ma) { const a = ma[k]; for (const [p1, g1] of a) for (const [p2, g2] of a) if (p2 === p1 + 1 && p1 !== LUNCH && g1 !== g2) cnt.mas++; }
+    let bal = 0;
+    for (const t in perT) {
+      const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {};
+      let ds = days.filter(d => (un[d] || []).length < maxPeriod(d)); if (!ds.length) ds = days;
+      if (ds.length < 2) continue;
+      const xs = ds.map(d => perT[t][d] || 0); const tot = xs.reduce((a, b) => a + b, 0); if (tot < 5) continue;
+      const m = tot / ds.length; let v = 0; for (const x of xs) v += (x - m) * (x - m); bal += v;
+      const dd = Math.max(...xs) - Math.min(...xs); if (dd > 2) cnt.spd += dd - 2;
+    }
+    cnt.bal = Math.round(bal * 10) / 10;
+    for (const k in g) {
+      const o = g[k]; if (o.n < 2) continue;
+      if (o.f > 1) cnt.fb += o.f - 1;
+      const amax = Math.ceil(o.n / 2); if (o.a > amax) cnt.ab += o.a - amax;
+      for (const d in o.days) if (o.days[d] > 1) cnt.sd += o.days[d] - 1;
+      const di = days.map((d, i) => o.days[d] ? i : -1).filter(i => i >= 0);
+      let adj = 0; for (let i = 1; i < di.length; i++) if (di[i] === di[i - 1] + 1) adj++;
+      const mn = di.length <= 3 ? 0 : di.length === 4 ? 2 : 4; if (adj > mn) cnt.spr += adj - mn;
+    }
+    for (const key in hg) { const a = hg[key]; for (const [p1, k1] of a) if (k1 === 'H') for (const [p2, k2] of a) if (k2 === 'T' && Math.abs(p1 - p2) === 1 && Math.min(p1, p2) !== LUNCH) cnt.hp++; }
+    let total = 0; const rules = {};
+    for (const r of RULE_DEFS) { const pts = cnt[r.key] * W[r.key]; total += pts; rules[r.key] = { count: cnt[r.key], points: Math.round(pts * 10) / 10 }; }
+    total = Math.round(total * 10) / 10;
+    return detail ? { total, rules } : total;
+  }
   /* =======================
      UI helpers
   ======================= */
@@ -4797,6 +4890,32 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     $('#school-tea-maxdaily').value = state.settings.teaDefaultMaxDaily ?? '';
     $('#school-tea-maxconsec').value = state.settings.teaDefaultMaxConsec ?? '';
     renderClassPeriodOverride();
+    renderRuleScoreTable();
+  }
+
+  // ルールの点数: 重みの入力欄と、今の時間割での件数・点数
+  function renderRuleScoreTable() {
+    const box = document.getElementById('rule-score-table'); if (!box) return;
+    const W = ruleWeights(); let sc = null;
+    try { sc = ruleScore(state.placements, true, W); } catch (e) { console.error('ルールの点数', e); }
+    box.innerHTML = `<table class="rule-table"><thead><tr><th>ルール</th><th>1件の点</th><th>今の件数</th><th>点数</th></tr></thead><tbody>${RULE_DEFS.map(r => {
+      const d = sc ? sc.rules[r.key] : null; const changed = W[r.key] !== r.w;
+      return `<tr class="${d && d.count ? 'has' : ''}"><td><div class="rule-name">${escapeHtml(r.name)}</div><div class="rule-note">${escapeHtml(r.note)}</div></td>
+        <td><input type="number" min="0" max="9999" step="1" data-rule="${r.key}" value="${W[r.key]}" class="${changed ? 'changed' : ''}" title="初期値 ${r.w}"></td>
+        <td class="num">${d ? d.count : '−'}</td><td class="num">${d ? d.points : '−'}</td></tr>`;
+    }).join('')}</tbody></table>`;
+    const tot = document.getElementById('rule-score-total'); if (tot) tot.textContent = sc ? `今の時間割の合計: ${sc.total} 点` : '';
+    box.querySelectorAll('input[data-rule]').forEach(el => el.addEventListener('change', () => {
+      const v = Math.max(0, Math.min(9999, Number(el.value)));
+      if (!Number.isFinite(v)) return;
+      pushHistory('ruleWeight');
+      if ((state.settings.ruleWeights || {})[el.dataset.rule] === v) return;
+      state.settings.ruleWeights = { ...(state.settings.ruleWeights || {}), [el.dataset.rule]: v };
+      markDirty('ruleWeight');
+      setTimeout(renderRuleScoreTable, 0); // 入力欄が操作中のまま作り直すと、ブラウザがエラーを出すので少し後で
+    }));
+    const def = document.getElementById('btn-rule-default');
+    if (def && !def._bound) { def._bound = true; def.addEventListener('click', () => { pushHistory('ruleWeight'); state.settings.ruleWeights = {}; markDirty('ruleWeight'); renderRuleScoreTable(); flash('ルールの点数を初期値に戻しました'); }); }
   }
 
   function renderClassPeriodOverride() {
@@ -18607,7 +18726,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.previewSuggestionMoves = previewSuggestionMoves;
       window.placeItem = placeItem;
       window.rebuildItems = rebuildMastersFromRaw;
-      window.validatePlacement = validatePlacement;
+      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS;
       window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;

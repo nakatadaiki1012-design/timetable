@@ -154,6 +154,36 @@ await test('イデアの.ideファイルを読み込める', async () => {
   await pg.close2();
 });
 
+await test('ルールの点数: 好ましくない所を数え、学校設定で重みを変えられる', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const base = ruleScore(state.placements, true);
+    // 同じクラスの同じ授業を、同じ日に2回にする（配置は試しに動かすだけ）
+    const P = JSON.parse(JSON.stringify(state.placements));
+    const by = {};
+    for (const id in state.items) { const it = state.items[id]; if (!P[id] || !P[id].day || (it.span || 1) !== 1 || it.cls.length !== 1 || !/^\d+-\d+$/.test(it.cls[0])) continue; (by[it.subjKey + '|' + it.cls[0]] ||= []).push(id); }
+    const pair = Object.values(by).find(a => a.length >= 2 && P[a[0]].day !== P[a[1]].day);
+    P[pair[1]] = { day: P[pair[0]].day, period: P[pair[0]].period === 1 ? 2 : 1, locked: false };
+    const moved = ruleScore(P, true);
+    return { base, moved };
+  });
+  assert(r.moved.rules.sd.count === r.base.rules.sd.count + 1, `同じ日に2回を数えていない: ${r.base.rules.sd.count}→${r.moved.rules.sd.count}`);
+  // 学校設定の表で重みを変える
+  await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(400);
+  const rows = await pg.$$eval('#rule-score-table input[data-rule]', els => els.length);
+  assert(rows === 12, '点数表の行が足りない: ' + rows);
+  const t0 = await pg.evaluate(() => ruleScore());
+  const k = Object.entries(r.base.rules).find(([, v]) => v.count > 0)[0];
+  await pg.fill(`#rule-score-table input[data-rule="${k}"]`, '0'); await pg.dispatchEvent(`#rule-score-table input[data-rule="${k}"]`, 'change'); await pg.waitForTimeout(300);
+  const t1 = await pg.evaluate(() => ruleScore());
+  assert(Math.abs(t1 - (t0 - r.base.rules[k].points)) < 0.2, `重みを0にしても合計が変わらない ${t0}→${t1}（${k}）`);
+  assert(await pg.evaluate((k) => state.settings.ruleWeights[k] === 0, k), '重みが保存されていない');
+  await pg.click('#btn-rule-default'); await pg.waitForTimeout(300);
+  assert(Math.abs(await pg.evaluate(() => ruleScore()) - t0) < 0.2, '初期値に戻らない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('.ide 書き出し: 何も動かさなければ元のファイルと1バイトも違わない／動かしても設定が消えない', async () => {
   const pg = await openApp({ load: 'sample-idea.ide' });
   const origB64 = fs.readFileSync(path.join(FIX, 'sample-idea.ide')).toString('base64');
@@ -192,7 +222,7 @@ await test('.ide 書き出し: 何も動かさなければ元のファイルと1
     return { same, moved, swapped, outMoved: out.moved,
       placeOk: sig(a1) === sig(cur), changedFromOrig: sig(a1) !== sig(a0),
       tea: eq(a0.teacherCfg, a1.teacherCfg), subj: eq(a0.subjectCfg, a1.subjectCfg), room: eq(a0.roomCfg, a1.roomCfg),
-      set: eq([a0.periodsByDay, a0.numDays, a0.schoolName, a0.classPeriodOverride], [a1.periodsByDay, a1.numDays, a1.schoolName, a1.classPeriodOverride])
+      set: eq([a0.periodsByDay, a0.numDays, a0.schoolName, a0.classPeriodOverride], [a1.periodsByDay, a1.numDays, a1.schoolName, a1.classPeriodOverride]),
       size: [buf.byteLength, out.bytes.length] };
   }, origB64);
   assert(!r.err, r.err);
