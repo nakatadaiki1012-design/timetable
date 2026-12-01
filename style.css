@@ -7378,3 +7378,6 @@ td.pt-ev { background: #fef3c7; text-align: center; vertical-align: middle; }
 /* 全校一覧: 曜日の間をはっきり分ける（太い黒線） */
 .ks-sheet .km-table .km-dstart { border-left: 5px solid #0f172a !important; }
 .ks-sheet.ks-grid-thin .km-table .km-dstart { border-left: 3.5px solid #0f172a !important; }
+/* 全校一覧: コマの間の線もはっきり（はっきり=濃い2px／細め=濃いめの1px） */
+.ks-sheet.km-sheet.ks-grid-bold { --ln-in: 2px; --ln-c: #0f172a; }
+.ks-sheet.km-sheet.ks-grid-thin { --ln-in: 1px; --ln-c: #475569; }
