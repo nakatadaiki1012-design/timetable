@@ -1471,6 +1471,20 @@
       }
     }
     render();
+    // 在庫のコマ: 押し出し連鎖の探索（ルールの点数で良い順）を少し後から足す。見つかった案を「連動」の先頭に出す
+    if (!(state.placements[id] && state.placements[id].day) && typeof chainSuggestions === 'function') {
+      try {
+        const chain = await chainSuggestions(id, { budgetMs: window.__SUG_DEEP ? 6000 : 2500 });
+        if (__openToken !== openPropSuggestions._token || overlay.style.display === 'none') return;
+        openPropSuggestions._chainCount = chain.length; // 確認用（テストで使う）
+        if (chain.length) {
+          const seen = new Set(chain.map(c => movesKey(c.moves)));
+          pack.linked = chain.concat((pack.linked || []).filter(x => !seen.has(movesKey(x.moves))));
+          if (!pack.empty.length || pack._tab !== 'empty') pack._tab = 'linked';
+          render();
+        }
+      } catch (e) { console.error('押し出し連鎖の探索', e); }
+    }
   }
 
   // v39: ポップアップ位置記憶・キーボードハンドラ（モジュール変数）
