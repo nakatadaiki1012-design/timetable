@@ -409,6 +409,24 @@ await test('行事（学年集会など）: 入れた時間はほかの授業が
   await pg.close2();
 });
 
+await test('印刷（時間割表）: 大きさの調整で字が大きく・小さくなり、元に戻せる', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-print').click()); await pg.waitForTimeout(400);
+  await pg.selectOption('#print-type', 'sheet-class'); await pg.waitForTimeout(500);
+  const fs = () => pg.evaluate(() => { const a = [...document.querySelectorAll('.ks-main')]; return a.reduce((s, e) => s + parseFloat(getComputedStyle(e).fontSize), 0) / a.length; });
+  const setR = async (v) => { await pg.evaluate((v) => { const el = document.querySelector('#sheet-opts input[data-sk="adjMain"]'); el.value = v; el.dispatchEvent(new Event('change')); }, v); await pg.waitForTimeout(400); };
+  const base = await fs();
+  await setR(150); const big = await fs();
+  await setR(60); const small = await fs();
+  await pg.click('#sheet-adj-reset'); await pg.waitForTimeout(400); const back = await fs();
+  assert(big > base * 1.1 && small < base * 0.9, `字の大きさが変わらない: ${base} ${big} ${small}`);
+  assert(Math.abs(back - base) < 0.5, '元に戻らない');
+  const over = await pg.evaluate(() => [...document.querySelectorAll('.ks-sheet')].filter(x => x.scrollHeight > x.clientHeight + 2).length);
+  assert(over === 0, '紙からはみ出した');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('印刷（すぐ使える時間割表）: 線の「はっきり」と「細め」で、線の太さが実際に変わる', async () => {
   const pg = await openApp();
   await pg.evaluate(() => document.getElementById('tab-print').click()); await pg.waitForTimeout(400);

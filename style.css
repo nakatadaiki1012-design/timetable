@@ -7410,3 +7410,11 @@ td.pt-ev { background: #fef3c7; text-align: center; vertical-align: middle; }
 .lo-r .lo-p .lo-l { margin-left: 0; }
 .lo-num { width: 52px; }
 .lo-num::placeholder { color: #94a3b8; font-size: 11px; }
+/* ★時間割表: 大きさの調整 */
+.sheet-opts .so-adjbox { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding-top: 8px; border-top: 1px dashed #e2e8f0; }
+.sheet-opts .so-adjh { font-size: 12px; font-weight: 800; color: #334155; }
+.sheet-opts .so-adj { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #64748b; font-weight: 700; }
+.sheet-opts .so-adj input[type=range] { width: 96px; }
+.sheet-opts .so-adj b { min-width: 3.2em; color: #0f172a; font-variant-numeric: tabular-nums; }
+.km-it.km-choice { gap: 0; }
+.km-it.km-choice .km-m { line-height: 1.08; font-weight: 700; }

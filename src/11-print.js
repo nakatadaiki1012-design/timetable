@@ -1298,7 +1298,9 @@
      A4 にぴったり収まる表を、選択肢を数個選ぶだけで作る。
      文字の大きさは紙の大きさとコマ数から自動で決める（科目名が長いマスだけ自動で縮める）。
   ======================= */
-  const SHEET_DEFAULTS = { paper: 'A4', fitOne: false, perPage: 1, color: 'color', name: 'auto', showTea: true, showRoom: false, showCls: true, showLunch: true, title: '', term: '', footer: '', grid: 'bold' };
+  const SHEET_DEFAULTS = { paper: 'A4', fitOne: false, perPage: 1, color: 'color', name: 'auto', showTea: true, showRoom: false, showCls: true, showLunch: true, title: '', term: '', footer: '', grid: 'bold', adjMain: 100, adjSub: 100, adjHead: 100, adjDay: 100, adjPcol: 100 };
+  // 大きさの調整（%）を倍率にする。極端な値で崩れないよう 0.5〜2倍に収める
+  const sheetAdj = (o, k) => Math.max(0.5, Math.min(2, (Number(o[k]) || 100) / 100));
   function sheetOpts() {
     state.settings.sheet = { ...SHEET_DEFAULTS, ...(state.settings.sheet || {}) };
     return state.settings.sheet;
@@ -1356,19 +1358,19 @@
       for (const id of idsInCellForRow(kind, key, d, p, idx)) { const k = id + d + p; if (!counted.has(k)) { counted.add(k); hours++; } }
     }
     // 寸法（mm）: 見出し・曜日行・昼休み行・本体
-    const headH = Math.min(18, Math.max(9, h * 0.09));
+    const headH = Math.min(18, Math.max(9, h * 0.09)) * sheetAdj(o, 'adjHead');
     const footH = o.footer || true ? Math.min(5, Math.max(3, h * 0.025)) : 0;
-    const dayRowH = Math.min(10, Math.max(5, h * 0.05));
+    const dayRowH = Math.min(10, Math.max(5, h * 0.05)) * sheetAdj(o, 'adjDay');
     const lunchH = hasLunch ? Math.min(6, Math.max(3, h * 0.03)) : 0;
     const bodyH = h - headH - footH - dayRowH - lunchH - 2;
     const rowH = bodyH / maxP;
     const perCol = DAYS.length;
-    const pColW = Math.min(14, Math.max(7, w * 0.06));
+    const pColW = Math.min(14, Math.max(7, w * 0.06)) * sheetAdj(o, 'adjPcol');
     const colW = (w - pColW) / perCol;
     // 文字の大きさ（mm）。マスの高さと幅の小さい方に合わせる
-    const subjFs = Math.max(2.4, Math.min(rowH * 0.34, colW * 0.17, 9));
-    const subFs = Math.max(1.9, Math.min(subjFs * 0.52, 4.2));
-    const titleFs = Math.min(headH * 0.62, 11);
+    const subjFs = Math.min(Math.max(2.4, Math.min(rowH * 0.34, colW * 0.17, 9)) * sheetAdj(o, 'adjMain'), rowH * 0.62);
+    const subFs = Math.min(Math.max(1.9, Math.min(subjFs * 0.52, 4.2)) * sheetAdj(o, 'adjSub'), rowH * 0.4);
+    const titleFs = Math.min(headH * 0.62, 11 * sheetAdj(o, 'adjHead'));
     const textLen = (text) => [...String(text)].reduce((a, c) => a + (/[ -~｡-ﾟ]/.test(c) ? 0.55 : 1), 0);
     const fitsOneLine = (text, fs, widthMm) => textLen(text) * fs <= widthMm * 0.92;
     const fitFs = (text, base, widthMm) => {
@@ -1496,16 +1498,16 @@
     for (const d of days) for (let p = 1; p <= maxPeriod(d); p++) cols.push({ d, p });
     const lunch = o.showLunch ? Number(state.settings.lunchAfter || 0) : 0;
     const school = o.title || state.settings.schoolName || '';
-    const headH = Math.min(14, Math.max(8, h * 0.05));
+    const headH = Math.min(14, Math.max(8, h * 0.05)) * sheetAdj(o, 'adjHead');
     const footH = 3.5;
-    const hdrH = Math.min(12, Math.max(7, h * 0.045)); // 曜日＋時限の2段
-    const labW = Math.min(kind === 'class' ? 16 : 20, Math.max(10, w * 0.055));
+    const hdrH = Math.min(12, Math.max(7, h * 0.045)) * sheetAdj(o, 'adjDay'); // 曜日＋時限の2段
+    const labW = Math.min(kind === 'class' ? 16 : 20, Math.max(10, w * 0.055)) * sheetAdj(o, 'adjPcol');
     const cw = (w - labW) / cols.length;
     const rowH = (h - headH - footH - hdrH - 1.5) / keys.length;
     const textLen = (t) => [...String(t)].reduce((a, c) => a + (/[ -~｡-ﾟ]/.test(c) ? 0.55 : 1), 0);
     const fit = (t, base, wmm) => Math.max(base * 0.45, Math.min(base, (wmm * 0.9) / Math.max(1, textLen(t))));
-    const mainBase = Math.max(1.8, Math.min(rowH * 0.46, cw * 0.36, 5));
-    const subBase = Math.max(1.4, Math.min(rowH * 0.3, mainBase * 0.72));
+    const mainBase = Math.min(Math.max(1.8, Math.min(rowH * 0.46, cw * 0.36, 5)) * sheetAdj(o, 'adjMain'), rowH * 0.75);
+    const subBase = Math.min(Math.max(1.4, Math.min(rowH * 0.3, mainBase * 0.72)) * sheetAdj(o, 'adjSub'), rowH * 0.45);
     const color = o.color === 'color';
     const cellFor = (ids, span) => {
       if (!ids.length) return '';
@@ -1515,7 +1517,7 @@
         const sj = sheetSubj(it, 'abbr');
         let main, sub = '';
         if (kind === 'class') {
-          main = sj.isChoice ? '選択' : sj.main.replace(/^[1-6１-６]\s*年?\s*(?=[^\d\s・-]{2})/, '');
+          main = sj.isChoice ? (sj.abbrList || sj.list).join('・') : sj.main.replace(/^[1-6１-６]\s*年?\s*(?=[^\d\s・-]{2})/, '');
           if (o.showTea && (it.teas || []).length) sub = it.teas.length > 1 ? `${it.teas[0]}他` : it.teas[0];
         } else {
           main = (it.cls || []).length ? compactClsLabel(it.cls) : sj.main;
@@ -1524,6 +1526,19 @@
         // 2行目（科目・先生）は消さない。1コマ分の高さが足りない時は、1行に並べて小さく出す
         const avail = rowH / ids.length; // このコマに使える高さ(mm)
         const many = ids.length > 1 ? ' km-many' : '';
+        // 選択（同じ時間に別々の科目）: 「選択」とだけ書くと他と区別できないので、科目の略称を並べる。
+        // 1〜3行に分けて、いちばん字が大きくなる分け方にする（先生の名前は省いて場所をあける）
+        if (kind === 'class' && sj.isChoice) {
+          const names = [...new Set((sj.abbrList || sj.list).map(n => String(n).replace(/^[1-6１-６]\s*年?\s*(?=[^\d\s・-])/, '')).filter(Boolean))];
+          let best = null;
+          for (let L = 1; L <= Math.min(3, names.length); L++) {
+            const per = Math.ceil(names.length / L), lines = [];
+            for (let i = 0; i < names.length; i += per) lines.push(names.slice(i, i + per).join('・'));
+            const f = Math.min(mainBase, (avail * 0.88) / (L * 1.08), (W * 0.92) / Math.max(1, ...lines.map(textLen)));
+            if (!best || f > best.f) best = { f, lines };
+          }
+          return `<div class="km-it km-choice${many}" title="${escapeAttr(names.join('・'))}">${best.lines.map(l => `<div class="km-m" style="font-size:${best.f.toFixed(2)}mm">${sheetEsc(l)}</div>`).join('')}</div>`;
+        }
         if (sub && avail >= 4.6) {
           const fm = fit(main, Math.min(mainBase, avail * 0.46), W), fs = fit(sub, Math.min(subBase, avail * 0.3), W);
           return `<div class="km-it${many}"><div class="km-m" style="font-size:${fm.toFixed(2)}mm">${sheetEsc(main)}</div><div class="km-s" style="font-size:${fs.toFixed(2)}mm">${sheetEsc(sub)}</div></div>`;
@@ -1578,7 +1593,7 @@
     const title = kind === 'class' ? '全校時間割（クラス別）' : '全校時間割（先生別）';
     return `<div class="ks-sheet km-sheet ks-grid-${o.grid}${color ? ' ks-color' : ' ks-mono'}" style="width:${w}mm;height:${h}mm">
       <div class="ks-head" style="height:${headH.toFixed(2)}mm">
-        <div class="ks-title" style="font-size:${Math.min(headH * 0.6, 9).toFixed(2)}mm">${title}</div>
+        <div class="ks-title" style="font-size:${Math.min(headH * 0.6, 9 * sheetAdj(o, 'adjHead')).toFixed(2)}mm">${title}</div>
         <div class="ks-meta" style="font-size:${Math.min(headH * 0.3, 4).toFixed(2)}mm">${school ? `<div>${sheetEsc(school)}</div>` : ''}${o.term ? `<div>${sheetEsc(o.term)}</div>` : ''}</div>
         ${pageCount > 1 ? `<div class="ks-hours" style="font-size:${Math.min(headH * 0.3, 3.6).toFixed(2)}mm">${pageNo} / ${pageCount}</div>` : ''}
       </div>
@@ -1660,6 +1675,7 @@
       else if (el.type === 'radio') el.checked = String(o[k]) === el.value;
       else if (document.activeElement !== el) el.value = o[k] ?? '';
     });
+    box.querySelectorAll('input[type=range][data-sk]').forEach(el => { const l = box.querySelector(`[data-adj-label="${el.dataset.sk}"]`); if (l) l.textContent = el.value + '%'; });
     if (box._bound) return;
     box._bound = true;
     const set = (k, v) => { sheetOpts()[k] = v; markDirty('ui'); renderPrint(); };
@@ -1669,6 +1685,10 @@
       else if (el.type === 'radio') el.addEventListener('change', () => { if (el.checked) set(k, el.value); });
       else el.addEventListener('change', () => set(k, el.value));
     });
+    // 大きさの調整: つまみを動かしている間も数字を出す。「元に戻す」で全部 100% に
+    const adjLabel = () => box.querySelectorAll('input[type=range][data-sk]').forEach(el => { const l = box.querySelector(`[data-adj-label="${el.dataset.sk}"]`); if (l) l.textContent = el.value + '%'; });
+    box.querySelectorAll('input[type=range][data-sk]').forEach(el => el.addEventListener('input', adjLabel));
+    document.getElementById('sheet-adj-reset')?.addEventListener('click', () => { const so = sheetOpts(); for (const k of ['adjMain', 'adjSub', 'adjHead', 'adjDay', 'adjPcol']) so[k] = 100; markDirty('ui'); renderPrint(); });
     const only = document.getElementById('sheet-only');
     if (only) only.addEventListener('change', () => { state.ui.sheetOnly = only.value; markDirty('ui'); renderPrint(); });
   }
