@@ -7418,3 +7418,14 @@ td.pt-ev { background: #fef3c7; text-align: center; vertical-align: middle; }
 .sheet-opts .so-adj b { min-width: 3.2em; color: #0f172a; font-variant-numeric: tabular-nums; }
 .km-it.km-choice { gap: 0; }
 .km-it.km-choice .km-m { line-height: 1.08; font-weight: 700; }
+/* 学校設定: ルールの点数 */
+.rule-card { grid-column: 1 / -1; }
+.rule-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+.rule-table th { text-align: left; font-size: 12px; color: #64748b; border-bottom: 1px solid #e2e8f0; padding: 4px 6px; }
+.rule-table td { border-bottom: 1px solid #f1f5f9; padding: 5px 6px; vertical-align: middle; }
+.rule-table .rule-name { font-weight: 700; }
+.rule-table .rule-note { font-size: 11px; color: #94a3b8; }
+.rule-table input { width: 70px; text-align: right; padding: 2px 6px; border: 1px solid #cbd5e1; border-radius: 6px; }
+.rule-table input.changed { border-color: #f59e0b; background: #fffbeb; }
+.rule-table .num { text-align: right; font-variant-numeric: tabular-nums; width: 70px; }
+.rule-table tr.has .num { color: #b91c1c; font-weight: 700; }

@@ -327,6 +327,13 @@
           <div class="note">教員個別設定があれば個別が優先</div>
         </div>
 
+        <div class="card rule-card">
+          <h3>ルールの点数（自動改善で使う重み）</h3>
+          <div class="note">時間割の「好ましくない所」1件ごとの点です。合計が小さいほど良い時間割として扱います。学校の考え方に合わせて変えてください（0 にすると数えません）。重なり・禁則などの違反は、点数とは別にいつも 0 を守ります。</div>
+          <div id="rule-score-table"></div>
+          <div class="row gap" style="margin-top:8px"><button id="btn-rule-default" class="btn secondary" type="button">↺ 初期値に戻す</button><span id="rule-score-total" class="muted"></span></div>
+        </div>
+
         <div class="card">
           <h3>スナップショット（配置の保存/復元）</h3>
           <div class="form-grid">

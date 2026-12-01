@@ -257,6 +257,32 @@
     $('#school-tea-maxdaily').value = state.settings.teaDefaultMaxDaily ?? '';
     $('#school-tea-maxconsec').value = state.settings.teaDefaultMaxConsec ?? '';
     renderClassPeriodOverride();
+    renderRuleScoreTable();
+  }
+
+  // ルールの点数: 重みの入力欄と、今の時間割での件数・点数
+  function renderRuleScoreTable() {
+    const box = document.getElementById('rule-score-table'); if (!box) return;
+    const W = ruleWeights(); let sc = null;
+    try { sc = ruleScore(state.placements, true, W); } catch (e) { console.error('ルールの点数', e); }
+    box.innerHTML = `<table class="rule-table"><thead><tr><th>ルール</th><th>1件の点</th><th>今の件数</th><th>点数</th></tr></thead><tbody>${RULE_DEFS.map(r => {
+      const d = sc ? sc.rules[r.key] : null; const changed = W[r.key] !== r.w;
+      return `<tr class="${d && d.count ? 'has' : ''}"><td><div class="rule-name">${escapeHtml(r.name)}</div><div class="rule-note">${escapeHtml(r.note)}</div></td>
+        <td><input type="number" min="0" max="9999" step="1" data-rule="${r.key}" value="${W[r.key]}" class="${changed ? 'changed' : ''}" title="初期値 ${r.w}"></td>
+        <td class="num">${d ? d.count : '−'}</td><td class="num">${d ? d.points : '−'}</td></tr>`;
+    }).join('')}</tbody></table>`;
+    const tot = document.getElementById('rule-score-total'); if (tot) tot.textContent = sc ? `今の時間割の合計: ${sc.total} 点` : '';
+    box.querySelectorAll('input[data-rule]').forEach(el => el.addEventListener('change', () => {
+      const v = Math.max(0, Math.min(9999, Number(el.value)));
+      if (!Number.isFinite(v)) return;
+      pushHistory('ruleWeight');
+      if ((state.settings.ruleWeights || {})[el.dataset.rule] === v) return;
+      state.settings.ruleWeights = { ...(state.settings.ruleWeights || {}), [el.dataset.rule]: v };
+      markDirty('ruleWeight');
+      setTimeout(renderRuleScoreTable, 0); // 入力欄が操作中のまま作り直すと、ブラウザがエラーを出すので少し後で
+    }));
+    const def = document.getElementById('btn-rule-default');
+    if (def && !def._bound) { def._bound = true; def.addEventListener('click', () => { pushHistory('ruleWeight'); state.settings.ruleWeights = {}; markDirty('ruleWeight'); renderRuleScoreTable(); flash('ルールの点数を初期値に戻しました'); }); }
   }
 
   function renderClassPeriodOverride() {

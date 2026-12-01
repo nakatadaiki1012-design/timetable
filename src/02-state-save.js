@@ -13,6 +13,7 @@
       classPeriodOverride: {}, // clsKey -> {Mon:6, Tue:6, ...}  per-class time limit
       lunchAfter: 4,
       events: [],               // 行事（学年集会・講演会など）[{id,name,day,periods,target,classes}]
+      ruleWeights: {},          // ルールの点数の重み（空なら初期値）{hp:500, sd:300, ...}
       roomConflict: true,
       teaDefaultMaxDaily: null,
       teaDefaultMaxConsec: 4
@@ -106,6 +107,7 @@
       if (state.settings.periodsByDay[d] !== ok) { state.settings.periodsByDay[d] = ok; fix.settings++; }
     }
     if (!_isObj(state.settings.classPeriodOverride)) { state.settings.classPeriodOverride = {}; fix.settings++; }
+    if (!_isObj(state.settings.ruleWeights)) { state.settings.ruleWeights = {}; fix.settings++; }
     if (!Array.isArray(state.settings.events)) { state.settings.events = []; fix.settings++; }
     {
       const evs = state.settings.events.filter(e => _isObj(e) && _VALID_DAYS.includes(e.day) && String(e.name || '').trim())
