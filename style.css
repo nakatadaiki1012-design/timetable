@@ -7381,3 +7381,32 @@ td.pt-ev { background: #fef3c7; text-align: center; vertical-align: middle; }
 /* 全校一覧: コマの間の線もはっきり（はっきり=濃い2px／細め=濃いめの1px） */
 .ks-sheet.km-sheet.ks-grid-bold { --ln-in: 2px; --ln-c: #0f172a; }
 .ks-sheet.km-sheet.ks-grid-thin { --ln-in: 1px; --ln-c: #475569; }
+
+/* ===== 印刷画面（細かく調整する）: 設定をまとまりごとに整理 ===== */
+#view-print .print-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#view-print .print-main #print-type { min-width: 220px; }
+.pt-export { position: relative; }
+.pt-export > summary { list-style: none; cursor: pointer; }
+.pt-export > summary::-webkit-details-marker { display: none; }
+.pt-export-menu { position: absolute; z-index: 50; top: calc(100% + 4px); left: 0; display: flex; flex-direction: column; gap: 4px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px; box-shadow: 0 8px 24px rgba(15,23,42,.15); min-width: 200px; }
+.pt-export-menu .btn { justify-content: flex-start; text-align: left; }
+.legacy-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; margin: 0 0 10px; font-size: 13px; }
+#view-print.sheet-mode .legacy-opts { display: none !important; }
+.lo-g { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: #f8fafc; border-radius: 10px; min-width: 0; }
+.lo-g > .btn { width: 100%; justify-content: flex-start; }
+.lo-h { font-size: 12px; font-weight: 800; color: #334155; letter-spacing: .05em; }
+.lo-r { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.lo-r .sel.mini { max-width: 118px; }
+.lo-l { color: #64748b; font-size: 12px; font-weight: 700; }
+.lo-r .lo-l:not(:first-child) { margin-left: 6px; }
+.lo-u { color: #94a3b8; font-size: 11px; margin-left: -3px; }
+.lo-v { min-width: 2.2em; text-align: center; color: #475569; font-size: 12px; }
+.lo-num { width: 46px; padding: 2px 4px; border: 1px solid #cbd5e1; border-radius: 6px; text-align: right; }
+.lo-pm { padding: 1px 9px !important; }
+.legacy-opts .chk { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; margin-right: 6px; }
+.print-area .pt-list .pt-head { margin-bottom: 6px; }
+.print-area .pt-list table.t2 td .l1 { font-size: 1.15em; }
+.lo-p { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; margin-right: 8px; }
+.lo-r .lo-p .lo-l { margin-left: 0; }
+.lo-num { width: 52px; }
+.lo-num::placeholder { color: #94a3b8; font-size: 11px; }

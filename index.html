@@ -734,7 +734,7 @@
 
     <!-- print -->
     <section class="view" id="view-print" style="display:none;">
-      <div class="toolbar no-print">
+      <div class="toolbar no-print print-main">
         <select id="print-page-orient" class="sel mini keep">
           <option value="landscape">A4 横</option>
           <option value="portrait">A4 縦</option>
@@ -760,80 +760,20 @@
           </optgroup>
         </select>
         <label class="small keep" title="その週の日付を曜日の横に入れます（空なら曜日だけ）">日付 <input type="date" id="print-week-start" class="sel mini keep"></label>
-        <button id="btn-print" class="btn primary keep">印刷 / PDF</button>
+        <button id="btn-print" class="btn primary keep">🖨 印刷 / PDF</button>
         <button id="btn-pdf-export" class="btn secondary keep" title="print-areaをPDFとして直接保存（html2canvas + jsPDF）">📄
           PDF保存</button>
         <button id="btn-print-overview" class="btn secondary" title="全ページを縮小サムネイルで一覧表示（印刷前の確認用）">🔍 全体プレビュー</button>
-        <label class="chk"><input id="print-show-tea" type="checkbox" checked>教員</label>
-        <label class="chk"><input id="print-show-cls" type="checkbox" checked>クラス</label>
-        <label class="chk"><input id="print-show-room" type="checkbox">教室</label>
-        <label class="chk"><input id="print-show-span" type="checkbox" checked>2連</label>
-        <label class="chk"><input id="print-borders" type="checkbox" checked>罫線</label>
-        <span class="muted small">枠幅</span>
-        <input id="print-border-width" type="range" min="0" max="4" step="0.5" value="1" style="width:70px">
-        <span id="print-border-width-label" class="muted small">1px</span>
-        <span class="muted small">背景</span>
-        <select id="print-pattern" class="sel mini">
-          <option value="none">なし</option>
-          <option value="stripe">縞模様</option>
-          <option value="checker">チェス</option>
-        </select>
-        <span class="toolbar-sep" style="display:inline-block;width:1px;height:20px;background:#e2e8f0;margin:0 4px;vertical-align:middle"></span>
-        <span class="muted small">行高</span>
-        <button id="btn-print-cell-down" class="btn secondary" style="padding:2px 8px">-</button>
-        <span id="print-cell-label" class="muted small">M</span>
-        <button id="btn-print-cell-up" class="btn secondary" style="padding:2px 8px">+</button>
-        <input id="print-font-size-px" type="number" min="6" max="48" step="1" title="文字サイズ（px直接入力）" style="width:46px;padding:1px 4px;border:1px solid #cbd5e1;border-radius:4px;text-align:right">
-        <span class="muted small" style="margin-left:-4px">px</span>
-        <span class="muted small">列幅</span>
-        <button id="btn-print-col-down" class="btn secondary" style="padding:2px 8px">-</button>
-        <span id="print-col-label" class="muted small">M</span>
-        <button id="btn-print-col-up" class="btn secondary" style="padding:2px 8px">+</button>
-        <button id="btn-fit-a4-portrait" class="btn secondary" title="選んでいる用紙（A4/A3・縦/横）の1枚にぴったり収まるよう、列幅・行の高さ・文字を自動で決めます">📐 用紙1枚に合わせる</button>
-        <button id="btn-equalize-cols" class="btn secondary" title="全曜日列を同じ幅に揃える">⇔ 列幅揃え</button>
-        <button id="btn-equalize-rows" class="btn secondary" title="全時限行を同じ高さに揃える">⇕ 行高揃え</button>
-        <button id="btn-print-reset-size" class="btn secondary" title="列幅・行高さ・フォントサイズのドラッグ変更をリセット">↺ リセット</button>
-        <span class="muted small">タイトル</span>
-        <input id="print-title-font-px" type="number" min="6" max="60" step="1" title="クラス名・教員名のフォントサイズ（px）" style="width:46px;padding:1px 4px;border:1px solid #cbd5e1;border-radius:4px;text-align:right">
-        <span class="muted small" style="margin-left:-4px">px</span>
-        <span class="muted small">ヘッダ</span>
-        <input id="print-header-font-px" type="number" min="6" max="36" step="1" title="曜日・時限数字のフォントサイズ（px）" style="width:46px;padding:1px 4px;border:1px solid #cbd5e1;border-radius:4px;text-align:right">
-        <span class="muted small" style="margin-left:-4px">px</span>
-        <span class="muted small">揃え</span>
-        <select id="print-align" class="sel mini">
-          <option value="left">左</option>
-          <option value="center" selected>中央</option>
-          <option value="right">右</option>
-        </select>
-        <span class="muted small">フォント</span>
-        <select id="print-font-family" class="sel mini">
-          <option value="system">標準</option>
-          <option value="gothic">ゴシック</option>
-          <option value="mincho">明朝</option>
-          <option value="rounded">丸ゴシック</option>
-          <option value="mono">等幅</option>
-        </select>
-        <span class="muted small">濃さ</span>
-        <input id="print-pattern-contrast" type="range" min="5" max="60" step="5" value="30" style="width:60px">
-        <span id="print-pattern-contrast-label" class="muted small">30%</span>
-        <span class="muted small">列数</span>
-        <select id="print-cols" class="sel mini">
-          <option value="1" selected>1列</option>
-          <option value="2">2列</option>
-          <option value="3">3列</option>
-        </select>
-        <span class="muted small">枠サイズ</span>
-        <select id="print-cell-size-mode" class="sel mini">
-          <option value="fixed" selected>固定</option>
-          <option value="flexible">フレキシブル</option>
-        </select>
-        <span class="toolbar-sep" style="display:inline-block;width:1px;height:20px;background:#e2e8f0;margin:0 4px;vertical-align:middle"></span>
-        <button id="btn-export-teacher-matrix" class="btn secondary">全教員CSV</button>
-        <button id="btn-export-class-matrix" class="btn secondary">全クラスCSV</button>
-        <button id="btn-export-teacher-xlsx" class="btn secondary" style="background:#217346;color:#fff;border:none">📊 教員別XLSX</button>
-        <button id="btn-export-class-xlsx" class="btn secondary" style="background:#217346;color:#fff;border:none">📊 クラス別XLSX</button>
-        <button id="btn-export-class-sheets-xlsx" class="btn secondary" style="background:#1d6f42;color:#fff;border:none">📊 クラス別シート</button>
-        <button id="btn-export-teacher-sheets-xlsx" class="btn secondary" style="background:#1d6f42;color:#fff;border:none">📊 教員別シート</button>
+        <details class="pt-export keep"><summary class="btn secondary">📊 Excel・CSVに書き出す</summary>
+          <div class="pt-export-menu">
+            <button id="btn-export-class-sheets-xlsx" class="btn secondary">クラス別シート（Excel）</button>
+            <button id="btn-export-teacher-sheets-xlsx" class="btn secondary">先生別シート（Excel）</button>
+            <button id="btn-export-class-xlsx" class="btn secondary">クラス一覧（Excel）</button>
+            <button id="btn-export-teacher-xlsx" class="btn secondary">先生一覧（Excel）</button>
+            <button id="btn-export-class-matrix" class="btn secondary">クラス一覧（CSV）</button>
+            <button id="btn-export-teacher-matrix" class="btn secondary">先生一覧（CSV）</button>
+          </div>
+        </details>
       </div>
 
       <div id="sheet-opts" class="sheet-opts no-print">
@@ -861,18 +801,51 @@
         <label class="so-f"><span>下の注記</span><input type="text" data-sk="footer" placeholder="例: 1月8日から適用" style="width:150px"></label>
         <span id="sheet-count" class="muted small"></span>
       </div>
-      <div class="print-layout no-print">
-        <div class="row wrap gap">
-          <span class="muted small">1行目</span>
-          <select id="pl1-1" class="sel mini"></select>
-          <select id="pl1-2" class="sel mini"></select>
-          <select id="pl1-3" class="sel mini"></select>
-          <select id="pl1-4" class="sel mini"></select>
-          <span class="muted small">　2行目</span>
-          <select id="pl2-1" class="sel mini"></select>
-          <select id="pl2-2" class="sel mini"></select>
-          <select id="pl2-3" class="sel mini"></select>
-          <span class="muted small">（例: 科目フル→教員略 →改行→教室）</span>
+      <div id="legacy-opts" class="legacy-opts no-print">
+        <div class="lo-g"><div class="lo-h">用紙に合わせる</div>
+          <button id="btn-fit-a4-portrait" class="btn secondary" title="選んでいる用紙（A4/A3・縦/横）の1枚にぴったり収まるよう、列幅・行の高さ・文字を自動で決めます">📐 用紙1枚に合わせる</button>
+          <button id="btn-print-reset-size" class="btn secondary" title="列幅・行高さ・文字の大きさの手直しを元に戻す">↺ 最初の形に戻す</button>
+          <button id="btn-equalize-cols" class="btn secondary" title="全曜日列を同じ幅に揃える">⇔ 列の幅をそろえる</button>
+          <button id="btn-equalize-rows" class="btn secondary" title="全時限行を同じ高さに揃える">⇕ 行の高さをそろえる</button>
+        </div>
+        <div class="lo-g"><div class="lo-h">マスに書くこと</div>
+          <div class="lo-r"><span class="lo-l">1行目</span><select id="pl1-1" class="sel mini"></select><select id="pl1-2" class="sel mini"></select><select id="pl1-3" class="sel mini"></select><select id="pl1-4" class="sel mini"></select></div>
+          <div class="lo-r"><span class="lo-l">2行目</span><select id="pl2-1" class="sel mini"></select><select id="pl2-2" class="sel mini"></select><select id="pl2-3" class="sel mini"></select></div>
+          <div class="lo-r"><label class="chk"><input id="print-show-tea" type="checkbox" checked>先生</label><label class="chk"><input id="print-show-cls" type="checkbox" checked>クラス</label><label class="chk"><input id="print-show-room" type="checkbox">教室</label><label class="chk"><input id="print-show-span" type="checkbox" checked>2連をまとめる</label></div>
+        </div>
+        <div class="lo-g"><div class="lo-h">文字</div>
+          <div class="lo-r"><span class="lo-p"><span class="lo-l">マス</span><input id="print-font-size-px" type="number" min="6" max="48" step="1" title="文字サイズ（px直接入力）" class="lo-num" placeholder="自動"><span class="lo-u">px</span></span><span class="lo-p"><span class="lo-l">名前</span><input id="print-title-font-px" type="number" min="6" max="60" step="1" title="クラス名・教員名のフォントサイズ（px）" class="lo-num"><span class="lo-u">px</span></span><span class="lo-p"><span class="lo-l">曜日</span><input id="print-header-font-px" type="number" min="6" max="36" step="1" title="曜日・時限数字のフォントサイズ（px）" class="lo-num"><span class="lo-u">px</span></span></div>
+          <div class="lo-r"><span class="lo-p"><span class="lo-l">書体</span><select id="print-font-family" class="sel mini">
+          <option value="system">標準</option>
+          <option value="gothic">ゴシック</option>
+          <option value="mincho">明朝</option>
+          <option value="rounded">丸ゴシック</option>
+          <option value="mono">等幅</option>
+        </select></span><span class="lo-p"><span class="lo-l">寄せ</span><select id="print-align" class="sel mini">
+          <option value="left">左</option>
+          <option value="center" selected>中央</option>
+          <option value="right">右</option>
+        </select></span></div>
+        </div>
+        <div class="lo-g"><div class="lo-h">マスの大きさ</div>
+          <div class="lo-r"><span class="lo-p"><span class="lo-l">高さ</span><button id="btn-print-cell-down" class="btn secondary lo-pm">−</button><span id="print-cell-label" class="lo-v">M</span><button id="btn-print-cell-up" class="btn secondary lo-pm">＋</button></span>
+            <span class="lo-p"><span class="lo-l">幅</span><button id="btn-print-col-down" class="btn secondary lo-pm">−</button><span id="print-col-label" class="lo-v">M</span><button id="btn-print-col-up" class="btn secondary lo-pm">＋</button></span></div>
+          <div class="lo-r"><span class="lo-p"><span class="lo-l">並べ方</span><select id="print-cols" class="sel mini">
+          <option value="1" selected>1列</option>
+          <option value="2">2列</option>
+          <option value="3">3列</option>
+        </select></span><span class="lo-p"><span class="lo-l">枠</span><select id="print-cell-size-mode" class="sel mini">
+          <option value="fixed" selected>固定</option>
+          <option value="flexible">フレキシブル</option>
+        </select></span></div>
+        </div>
+        <div class="lo-g"><div class="lo-h">線と背景</div>
+          <div class="lo-r"><label class="chk"><input id="print-borders" type="checkbox" checked>罫線</label><input id="print-border-width" type="range" min="0" max="4" step="0.5" value="1" style="width:70px"><span id="print-border-width-label" class="lo-v">1px</span></div>
+          <div class="lo-r"><span class="lo-l">背景</span><select id="print-pattern" class="sel mini">
+          <option value="none">なし</option>
+          <option value="stripe">縞模様</option>
+          <option value="checker">チェス</option>
+        </select><input id="print-pattern-contrast" type="range" min="5" max="60" step="5" value="30" style="width:60px"><span id="print-pattern-contrast-label" class="lo-v">30%</span></div>
         </div>
       </div>
       <div id="print-area" class="print-area"></div </section>

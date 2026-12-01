@@ -1085,6 +1085,7 @@
           el.value = v;
           state.ui[stateKey] = v; markDirty('ui'); renderPrint();
         }
+        else if (String(el.value).trim() === '') { state.ui[stateKey] = 0; markDirty('ui'); renderPrint(); } // 空にすると「自動」に戻る
       });
       el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); });
     };
