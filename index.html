@@ -742,13 +742,13 @@
           <option value="a3-portrait">A3 縦</option>
         </select>
         <select id="print-type" class="sel keep">
-          <optgroup label="すぐ使える時間割表">
-            <option value="sheet-class">★ クラス別（教室掲示用）</option>
-            <option value="sheet-teacher">★ 先生別（配布用）</option>
+          <optgroup label="時間割表（下で大きさなどを調整できます）">
+            <option value="sheet-class">★ クラス別（1クラス1枚・掲示用）</option>
+            <option value="sheet-teacher">★ 先生別（1人1枚・配布用）</option>
             <option value="sheet-all-class">★ 全校一覧（クラス）</option>
             <option value="sheet-all-teacher">★ 全校一覧（先生）</option>
           </optgroup>
-          <optgroup label="細かく調整する（従来）">
+          <optgroup label="以前の形式">
           <option value="class">全クラス</option>
           <option value="teacher">全教員</option>
           <option value="room">全教室</option>
@@ -800,6 +800,14 @@
         <label class="so-f"><span>年度・学期</span><input type="text" data-sk="term" placeholder="例: 2026年度 3学期〜" style="width:150px"></label>
         <label class="so-f"><span>下の注記</span><input type="text" data-sk="footer" placeholder="例: 1月8日から適用" style="width:150px"></label>
         <span id="sheet-count" class="muted small"></span>
+        <div class="so-adjbox"><span class="so-adjh">大きさの調整</span>
+          <label class="so-adj" title="マスの中の大きい字（科目名、先生の表ではクラス）"><span>科目・クラスの字</span><input type="range" min="50" max="200" step="5" data-sk="adjMain"><b data-adj-label="adjMain">100%</b></label>
+          <label class="so-adj" title="マスの中の小さい字"><span>先生・教室の字</span><input type="range" min="50" max="200" step="5" data-sk="adjSub"><b data-adj-label="adjSub">100%</b></label>
+          <label class="so-adj" title="クラス名・先生名・学校名の行"><span>上の見出し</span><input type="range" min="50" max="200" step="5" data-sk="adjHead"><b data-adj-label="adjHead">100%</b></label>
+          <label class="so-adj" title="曜日・時限の見出しの高さ"><span>曜日の行</span><input type="range" min="50" max="200" step="5" data-sk="adjDay"><b data-adj-label="adjDay">100%</b></label>
+          <label class="so-adj" title="左の時限（全校一覧はクラス・先生名）の列の幅"><span>時限の列</span><input type="range" min="50" max="200" step="5" data-sk="adjPcol"><b data-adj-label="adjPcol">100%</b></label>
+          <button id="sheet-adj-reset" class="btn secondary mini" type="button">↺ 元に戻す</button>
+        </div>
       </div>
       <div id="legacy-opts" class="legacy-opts no-print">
         <div class="lo-g"><div class="lo-h">用紙に合わせる</div>
