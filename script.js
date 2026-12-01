@@ -13919,9 +13919,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const teas = Array.isArray(it.teas) ? it.teas : [];
     const clsArr = Array.isArray(it.cls) ? it.cls : [];
     const roomsArr = Array.isArray(it.rooms) ? it.rooms : [];
-    const teaFull = teas.join(',');
-    const teaAbbr = teas.map(t => state.teacherCfg[t]?.abbr || t).join(',');
-    const cls = clsArr.join(',');
+    // 先生が3人以上の授業（体育など）は「西村 ほか3名」とまとめる（全員並べるとマスに入らない）
+    const teaJoin = (arr) => arr.length > 2 ? `${arr[0]} ほか${arr.length - 1}名` : arr.join('・');
+    const teaFull = teaJoin(teas);
+    const teaAbbr = teaJoin(teas.map(t => state.teacherCfg[t]?.abbr || t));
+    const cls = (typeof compactClsLabel === 'function' && clsArr.length > 1) ? compactClsLabel(clsArr) : clsArr.join(',');
     const room = roomsArr.join(',');
     if (tok === 'subjFull') return subjFull;
     if (tok === 'subjAbbr') return subjAbbr;
@@ -14137,7 +14139,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     // Use smaller cell height for matrix to fit A3; adjust with existing ↑↓ buttons
     if (type === 'matrix-teacher' || type === 'matrix-class' || type === 'matrix-room') {
       const kind = type === 'matrix-teacher' ? 'teacher' : type === 'matrix-class' ? 'class' : 'room';
-      const keys = getAxisKeys(kind);
+      // 授業が1つもない行（「(未)」など）は印刷しない
+      const keys = getAxisKeys(kind).filter(k => DAYS.some(d => { for (let p = 1; p <= maxPeriod(d); p++) if (idsInCellForRow(kind, k, d, p, idx).length) return true; return false; }));
       const matrixCellH = Math.max(24, Math.round(cellH * 0.7));
       area.innerHTML = buildMatrixHTML(kind, keys, idx, maxP, opt, layout, matrixCellH, fontSize, Math.max(30, Math.min(120, Math.round(colW * 0.6))));
       initPrintResize();
@@ -14149,11 +14152,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       ? state.ui.printTitleFontSizePx : (fontSize + 2);
     // タイトル入力を現在値に同期
     const tfPxEl = document.getElementById('print-title-font-px');
-    if (tfPxEl && !tfPxEl._focused) tfPxEl.value = titleFontSize;
+    if (tfPxEl && !tfPxEl._focused) { tfPxEl.value = state.ui.printTitleFontSizePx > 0 ? state.ui.printTitleFontSizePx : ''; tfPxEl.placeholder = '自動'; }
     const hfPxEl = document.getElementById('print-header-font-px');
     const headerFontSizeNow = (state.ui.printHeaderFontSizePx && state.ui.printHeaderFontSizePx > 0)
       ? state.ui.printHeaderFontSizePx : fontSize;
-    if (hfPxEl && !hfPxEl._focused) hfPxEl.value = headerFontSizeNow;
+    if (hfPxEl && !hfPxEl._focused) { hfPxEl.value = state.ui.printHeaderFontSizePx > 0 ? state.ui.printHeaderFontSizePx : ''; hfPxEl.placeholder = '自動'; }
 
     // 1頁1エンティティ モード
     if (type === 'class-paged' || type === 'teacher-paged') {
@@ -14192,15 +14195,23 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       return;
     }
 
-    const keys = getAxisKeys(type);
     const printCols = parseInt($('#print-cols')?.value || '1', 10) || 1;
+    // 授業が1つもない行（「(未)」など）は印刷しない
+    const keys = getAxisKeys(type).filter(k => DAYS.some(d => { for (let p = 1; p <= maxPeriod(d); p++) if (idsInCellForRow(type, k, d, p, idx).length) return true; return false; }));
     let html = '';
+    // 文字の大きさを自分で決めていない時は、読みやすい大きさにする（以前は 12px で小さかった）
+    const fsList = (state.ui.printFontSizePx > 0 || Number(state.ui.printFontStep || 0) !== 0) ? fontSize : (printCols === 1 ? 15 : printCols === 2 ? 13 : 11);
+    const cellList = Number(state.ui.printCellStep || 0) !== 0 ? cellH : Math.max(cellH, Math.round(fsList * 3.3));
+    const listTitle = (key) => type === 'class' ? sheetClassTitle(key) : type === 'teacher' ? `${key} 先生` : String(key);
+    const listHours = (key) => { let h = 0; for (const d of DAYS) for (let p = 1; p <= maxPeriod(d); p++) if (idsInCellForRow(type, key, d, p, idx).length) h++; return h; };
+    const schoolL = state.settings.schoolName || '';
 
     if (printCols === 1) {
       for (const key of keys) {
-        html += `<div class="card print-card" style="page-break-inside:avoid;margin-bottom:10px;">
-        <h3 class="print-card-title" style="font-family:${fontFamilyCSS0};font-size:${titleFontSize}px">${escapeHtml(key)}</h3>
-        ${printTableHTML(type, key, idx, maxP, opt, layout, cellH, fontSize, printCols, colW)}
+        const tFs = (state.ui.printTitleFontSizePx > 0) ? titleFontSize : Math.round(fsList * 1.7);
+        html += `<div class="card print-card pt-list" style="page-break-inside:avoid;margin-bottom:10px;">
+        <div class="pt-head"><h3 class="print-card-title" style="font-family:${fontFamilyCSS0};font-size:${tFs}px">${escapeHtml(listTitle(key))}</h3><span class="pt-school">${escapeHtml(schoolL)}</span><span class="pt-hours">週 ${listHours(key)} 時間</span></div>
+        ${printTableHTML(type, key, idx, maxP, opt, layout, cellList, fsList, printCols, colW)}
       </div>`;
       }
     } else {
@@ -14210,8 +14221,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         html += `<div class="print-row" style="display:flex;gap:8px;margin-bottom:10px;page-break-inside:avoid;align-items:flex-start;">`;
         for (const key of chunk) {
           html += `<div class="card print-card" style="flex:1;min-width:0;page-break-inside:avoid;">
-          <h3 class="print-card-title" style="font-size:${Math.max(10, fontSize - 1)}px;margin:0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(key)}</h3>
-          ${printTableHTML(type, key, idx, maxP, opt, layout, Math.max(24, Math.round(cellH * (printCols === 2 ? 0.85 : 0.7))), Math.max(8, Math.round(fontSize * (printCols === 2 ? 0.9 : 0.75))), printCols, colW)}
+          <div class="pt-head"><h3 class="print-card-title" style="font-size:${Math.round(fsList * 1.5)}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(listTitle(key))}</h3><span class="pt-hours">週 ${listHours(key)} 時間</span></div>
+          ${printTableHTML(type, key, idx, maxP, opt, layout, Math.max(24, Math.round(cellList * (printCols === 2 ? 0.85 : 0.7))), fsList, printCols, colW)}
         </div>`;
         }
         html += `</div>`;
@@ -14342,7 +14353,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const baseIdx = 3;
       const fontStep = clamp(Number(state.ui.printFontStep || 0), -4, 8);
       const currentFs = state.ui.printFontSizePx || fontSizes[clamp(baseIdx + fontStep, 0, fontSizes.length - 1)];
-      fsInput.value = currentFs;
+      fsInput.value = (state.ui.printFontSizePx > 0 || fontStep !== 0) ? currentFs : ''; fsInput.placeholder = '自動';
     }
   }
 
@@ -14352,6 +14363,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     state.ui.printFontSizePx = null;
     state.ui.printTitleFontSizePx = null;
     state.ui.printHeaderFontSizePx = null;
+    state.ui.printFontStep = 0; state.ui.printCellStep = 0; state.ui.printColStep = 0; // 大きさの段階も最初に戻す
     markDirty('ui');
     renderPrint();
     flash('サイズをリセットしました');
@@ -18034,6 +18046,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           el.value = v;
           state.ui[stateKey] = v; markDirty('ui'); renderPrint();
         }
+        else if (String(el.value).trim() === '') { state.ui[stateKey] = 0; markDirty('ui'); renderPrint(); } // 空にすると「自動」に戻る
       });
       el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); });
     };
