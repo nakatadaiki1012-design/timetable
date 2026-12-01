@@ -184,6 +184,56 @@ await test('ルールの点数: 好ましくない所を数え、学校設定で
   await pg.close2();
 });
 
+await test('.ide 書き出し: 何も動かさなければ元のファイルと1バイトも違わない／動かしても設定が消えない', async () => {
+  const pg = await openApp({ load: 'sample-idea.ide' });
+  const origB64 = fs.readFileSync(path.join(FIX, 'sample-idea.ide')).toString('base64');
+  const r = await pg.evaluate(async (origB64) => {
+    const meta = state.settings.ideSource;
+    if (!meta) return { err: '元のファイルの控えが無い' };
+    const buf = await ideSourceGet(meta.id);
+    const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+    // 1) 何も動かさない
+    const same = toB64(ideRewritePlacements(buf, meta, state.items, state.placements).bytes) === origB64;
+    // 2) 置けるマスへ何コマか動かす（空いているマスへの移動と、同じクラスの2コマの入れ替え）
+    const pl = JSON.parse(JSON.stringify(state.placements));
+    const ids = Object.keys(state.items).filter(id => pl[id] && pl[id].day && (state.items[id].span || 1) === 1 && (state.items[id].cls || []).length === 1);
+    // 同じクラスの2コマを入れ替える（3組）。続けて、クラスの空いているマスがあればそこへ1コマ動かす
+    let moved = 0, swapped = false; const used = new Set();
+    for (const id of ids) {
+      if (moved >= 3) break; if (used.has(id)) continue;
+      const c0 = state.items[id].cls[0];
+      const other = ids.find(x => !used.has(x) && x !== id && state.items[x].cls[0] === c0 && state.items[x].subjKey !== state.items[id].subjKey);
+      if (!other) continue;
+      const a = { ...state.placements[id] }, b = { ...state.placements[other] }; state.placements[id] = b; state.placements[other] = a;
+      used.add(id); used.add(other); moved++; swapped = true;
+    }
+    invalidateIndex();
+    const ix = buildIndex();
+    outer: for (const id of ids) { if (used.has(id)) continue; const c0 = state.items[id].cls[0];
+      for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) for (let p = 1; p <= maxPeriod(d); p++) {
+        if (!(ix.cls?.[c0]?.[d]?.[p] || []).length && !validatePlacement(id, d, p, 'safe', null).blocks.some(b => /クラス時限上限|その曜日/.test(b))) { state.placements[id] = { day: d, period: p, locked: false }; moved++; break outer; } } }
+    invalidateIndex();
+    const out = ideRewritePlacements(buf, meta, state.items, state.placements);
+    // 3) 書き出したファイルを読み直して比べる
+    const a0 = parseIdeaNativeIde(buf), a1 = parseIdeaNativeIde(out.bytes.buffer);
+    const sig = (P) => Object.entries(P.items).map(([id, it]) => { const q = P.placements[id]; return [it.cls.join(','), it.subj, (it.teas || []).join(','), q && q.day ? q.day + q.period : '-'].join('|'); }).sort().join('\n');
+    const cur = { items: state.items, placements: state.placements };
+    const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+    return { same, moved, swapped, outMoved: out.moved,
+      placeOk: sig(a1) === sig(cur), changedFromOrig: sig(a1) !== sig(a0),
+      tea: eq(a0.teacherCfg, a1.teacherCfg), subj: eq(a0.subjectCfg, a1.subjectCfg), room: eq(a0.roomCfg, a1.roomCfg),
+      set: eq([a0.periodsByDay, a0.numDays, a0.schoolName, a0.classPeriodOverride], [a1.periodsByDay, a1.numDays, a1.schoolName, a1.classPeriodOverride]),
+      size: [buf.byteLength, out.bytes.length] };
+  }, origB64);
+  assert(!r.err, r.err);
+  assert(r.same, '何も動かさずに書き出したのに、元のファイルと違う');
+  assert(r.moved >= 3 && r.swapped, `試しに動かせたコマが少ない: ${r.moved} 入替 ${r.swapped}`);
+  assert(r.changedFromOrig && r.placeOk, '書き出したファイルを読み直すと、配置が今の画面と一致しない');
+  assert(r.tea && r.subj && r.room && r.set, '書き出したファイルで設定が変わった: ' + JSON.stringify(r));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);

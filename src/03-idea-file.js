@@ -1,7 +1,227 @@
   /* =======================
-     イデアのAI時間割 ネイティブ .ide エクスポート（マスタデータ）
+     .ide 書き出し（元のファイルを書き換える方式）
+     読み込んだ .ide を丸ごと保管しておき、書き出す時は「配置に関わる所」だけを書き換える。
+     こうすると、駒入盤が扱っていない設定（先生の出勤不可・科目の禁則・担任・分掌など）も消えない。
+     書き換える所:
+       ・JUGYO / SJYUGYO の時限行（曜日,時限,…）の曜日と時限
+       ・同じ授業の可用性ビット列の配置の印（元の位置を 01 に戻し、新しい位置に元の印を書く）
+       ・J-CLASS / J-Room / J-Lesson / J-Teach の格子（授業の記録を元のマスから新しいマスへ移す）
+     書き換えない行は、元のバイト列をそのまま使う（文字コードの違いで 1 バイトも変わらないように）。
   ======================= */
-  function exportIdeaFile() {
+  const IDE_DB = 'komairi-ide-source', IDE_STORE = 'files';
+  function _ideDb() {
+    return new Promise((res, rej) => {
+      if (typeof indexedDB === 'undefined') { rej(new Error('このブラウザでは保管できません')); return; }
+      const rq = indexedDB.open(IDE_DB, 1);
+      rq.onupgradeneeded = () => { rq.result.createObjectStore(IDE_STORE); };
+      rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+    });
+  }
+  async function ideSourcePut(key, buffer) {
+    const db = await _ideDb();
+    await new Promise((res, rej) => { const tx = db.transaction(IDE_STORE, 'readwrite'); tx.objectStore(IDE_STORE).put(buffer, key); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+    db.close();
+  }
+  async function ideSourceGet(key) {
+    const db = await _ideDb();
+    const v = await new Promise((res, rej) => { const tx = db.transaction(IDE_STORE, 'readonly'); const rq = tx.objectStore(IDE_STORE).get(key); rq.onsuccess = () => res(rq.result || null); rq.onerror = () => rej(rq.error); });
+    db.close(); return v;
+  }
+  // 読み込んだ .ide を保管し、書き出しに必要な控え（元の配置・格子の形・クラス番号）を設定に残す
+  async function rememberIdeSource(buffer, parsed, fileName) {
+    const id = 'ide' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const g = (parsed.diag && parsed.diag.jGeom) || null;
+    const orig = {};
+    for (const [iid, pl] of Object.entries(parsed.placements || {})) if (pl && pl.day) orig[iid] = [pl.day, pl.period];
+    const meta = { id, name: fileName || '', size: buffer.byteLength, orig, classIndex: parsed.classIndex || {},
+      geom: g ? { gridDays: g.gridDays, gridP: g.gridP, padDay: !!g.padDay, padPeriod: !!g.padPeriod } : null };
+    try { await ideSourcePut(id, buffer.slice(0)); state.settings.ideSource = meta; }
+    catch (e) { console.warn('元の .ide を保管できませんでした', e); state.settings.ideSource = null; }
+  }
+
+  // 元の .ide（バイト列）と今の配置から、書き換えた .ide（バイト列）を作る。
+  // 戻り値 { bytes, moved, changedLines } 。書き換えられない時は Error（message に理由）を投げる
+  function ideRewritePlacements(buffer, meta, items, placements) {
+    const src = new Uint8Array(buffer);
+    // 行に分ける（CRLF）。Shift_JIS の2バイト目に 0x0D/0x0A は来ないので、バイト単位で切ってよい
+    const bLines = []; let st = 0;
+    for (let i = 0; i < src.length; i++) if (src[i] === 0x0D && src[i + 1] === 0x0A) { bLines.push(src.subarray(st, i)); st = i + 2; i++; }
+    bLines.push(src.subarray(st));
+    const dec = new TextDecoder('shift_jis');
+    const L = bLines.map(b => dec.decode(b));
+    const N = L.length;
+    const idx = {};
+    for (let i = 0; i < N; i++) { const m = /^"([A-Za-z-]+):",(\d+)$/.exec(L[i]); if (m) idx[m[1]] = [i, parseInt(m[2], 10)]; }
+    for (const k of ['JUGYO', 'J-CLASS']) if (!idx[k]) throw new Error(`元のファイルに ${k} の欄がありません`);
+    const secEnd = (name) => { const s = idx[name][0]; let e = N; for (const k in idx) { const v = idx[k][0]; if (v > s && v < e) e = v; } return e; };
+    // ── JUGYO / SJYUGYO の授業: 番号 → { 可用性の行, 時限行[] }
+    const parseJugyo = (name) => {
+      const out = {}; if (!idx[name]) return out;
+      const end = secEnd(name); let i = idx[name][0] + 1;
+      while (i < end) {
+        const jid = parseInt(L[i].split(',')[0], 10); if (isNaN(jid)) break;
+        if (name === 'JUGYO') {
+          const wc = parseInt(L[i + 3], 10) || 0;
+          out[jid] = { avail: i + 1, per: Array.from({ length: wc }, (_, k) => i + 4 + k) };
+          i += 4 + wc;
+        } else {
+          const nm = parseInt(L[i + 2], 10) || 0; const j = i + 3 + nm + 1; const wc = parseInt(L[j], 10) || 0;
+          out[jid] = { avail: i + 1, per: Array.from({ length: wc }, (_, k) => j + 1 + k) };
+          i = j + 1 + wc;
+        }
+      }
+      return out;
+    };
+    const J = parseJugyo('JUGYO'), S = parseJugyo('SJYUGYO');
+    // ── J-* 格子: マスごとに { 元の行の範囲, 授業の記録[] }
+    const G = meta.geom || { gridDays: 6, gridP: 8, padDay: true, padPeriod: true };
+    const perEnt = G.gridDays * G.gridP;
+    const JS = ['J-CLASS', 'J-Room', 'J-Lesson', 'J-Teach'].filter(n => idx[n]);
+    const grids = {};
+    for (const name of JS) {
+      const s0 = idx[name][0], end = secEnd(name); const cells = []; let i = s0 + 1;
+      while (i < end) {
+        const n = parseInt(L[i].split(',')[0], 10); if (isNaN(n)) break;
+        if (n === 0) { cells.push({ a: i, b: i + 3, ent: [] }); i += 3; }
+        else { const ec = parseInt(L[i + 1].split(',')[0], 10) || 0; cells.push({ a: i, b: i + 3 + ec, ent: L.slice(i + 2, i + 2 + ec) }); i += 3 + ec; }
+      }
+      if (cells.length % perEnt) throw new Error(`${name} のマスの数（${cells.length}）が、格子 ${G.gridDays}×${G.gridP} で割り切れません`);
+      grids[name] = { cells, stop: i };
+    }
+    const DAYK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const cellOf = (day, period) => { const d = DAYK.indexOf(day) + (G.padDay ? 1 : 0), p = (period - 1) + (G.padPeriod ? 1 : 0); return (d < 0 || p < 0 || p >= G.gridP || d >= G.gridDays) ? -1 : d * G.gridP + p; };
+    const keyOf = (line) => { const f = line.split(','); return f[0] + (parseInt(f[3], 10) >= 30 ? 'S' : 'J'); };
+    // ── どのコマがどこからどこへ動いたか
+    const reloc = []; const problems = [];
+    for (const [iid, it] of Object.entries(items)) {
+      const o = meta.orig[iid], pl = placements[iid];
+      const now = pl && pl.day ? [pl.day, pl.period] : null;
+      if (!o && !now) continue;
+      const label = `${(it.cls || []).join('・')} ${it.subj || ''}`;
+      if (!o) { problems.push(`${label}：元のファイルでは置かれていなかったコマです`); continue; }
+      if (!now) { problems.push(`${label}：在庫に戻っています（イデアの形式では「置かない」を書けないため、どこかに置いてください）`); continue; }
+      if (o[0] === now[0] && o[1] === now[1]) continue;
+      for (let k = 0; k < (it.span || 1); k++) {
+        const f = cellOf(o[0], o[1] + k), t = cellOf(now[0], now[1] + k);
+        if (f < 0 || t < 0) { problems.push(`${label}：格子の外の時限です`); continue; }
+        const keys = new Set();
+        for (const c of (it.cls || [])) {
+          const ci = meta.classIndex[c];
+          if (ci == null) { problems.push(`${label}：クラス「${c}」が元のファイルにありません`); continue; }
+          const cell = grids['J-CLASS'].cells[ci * perEnt + f];
+          if (cell) for (const x of cell.ent) keys.add(keyOf(x));
+        }
+        if (!keys.size) problems.push(`${label}：元の位置に授業の記録が見つかりません`);
+        reloc.push({ keys, f, t, label });
+      }
+    }
+    for (const iid of Object.keys(meta.orig)) if (!items[iid]) problems.push(`元のファイルのコマ（番号 ${iid}）が今のデータにありません（データ登録で授業を作り直した場合など）`);
+    // 同じマスの同じ授業を2つのコマが取り合っていないか
+    const claim = new Map();
+    for (const r of reloc) for (const k of r.keys) { const kk = k + '@' + r.f; if (claim.has(kk)) problems.push(`${r.label}：${claim.get(kk)} と同じ授業の記録を使っています`); else claim.set(kk, r.label); }
+    if (problems.length) { const e = new Error('書き換えられないコマがあります'); e.problems = [...new Set(problems)]; throw e; }
+    const newL = new Map(); // 行番号 → 新しい文字列（書き換えた行だけ）
+    if (!reloc.length) return { bytes: src.slice(), moved: 0, changedLines: 0 };
+    // ── 格子: 元のマスから記録を抜き、あとで新しいマスへ足す
+    const touched = {};
+    for (const name of JS) {
+      const { cells } = grids[name]; const E = cells.length / perEnt; const add = [];
+      for (let e = 0; e < E; e++) for (const r of reloc) {
+        const cf = cells[e * perEnt + r.f]; const keep = [], take = [];
+        for (const x of cf.ent) (r.keys.has(keyOf(x)) ? take : keep).push(x);
+        if (take.length) { cf.ent = keep; cf.dirty = true; add.push([e * perEnt + r.t, take]); }
+      }
+      for (const [ci, take] of add) { cells[ci].ent = cells[ci].ent.concat(take); cells[ci].dirty = true; }
+      touched[name] = cells.some(c => c.dirty);
+    }
+    // ── 時限行と可用性の印
+    const setPair = (line, d, p, val) => {
+      const q = line.split('"'); const [body, cj] = q[1].split('-CJ'); const blks = body.split('-');
+      const b = blks[d] || ''; const old = b.slice(p * 2, p * 2 + 2);
+      blks[d] = b.slice(0, p * 2) + val + b.slice(p * 2 + 2); q[1] = blks.join('-') + (cj != null ? '-CJ' + cj : ''); return [q.join('"'), old];
+    };
+    const availOps = new Map(); const usedPer = new Set();
+    for (const r of reloc) {
+      const fd = Math.floor(r.f / G.gridP), fp = r.f % G.gridP, td = Math.floor(r.t / G.gridP), tp = r.t % G.gridP;
+      for (const k of r.keys) {
+        const isS = k.endsWith('S'); const jid = parseInt(k, 10); const T = (isS ? S : J)[jid];
+        if (!T) throw new Error(`授業 ${jid} が ${isS ? 'SJYUGYO' : 'JUGYO'} にありません`);
+        // 元のファイルの時限行で探す（同じ授業の2コマを入れ替えた時に、書き換えた行と取り違えないように）
+        const hit = T.per.filter(li => { const pf = L[li].split(','); return +pf[0] === fd && +pf[1] === fp && !usedPer.has(li); });
+        if (hit.length !== 1) throw new Error(`授業 ${jid} の時限行（${fd},${fp}）が見つかりません`);
+        usedPer.add(hit[0]);
+        const pf = L[hit[0]].split(','); const flag = pf[2]; pf[0] = String(td); pf[1] = String(tp);
+        newL.set(hit[0], pf.join(','));
+        if (!availOps.has(T.avail)) availOps.set(T.avail, []);
+        availOps.get(T.avail).push({ fd, fp, td, tp, flag });
+      }
+    }
+    for (const [ai, ops] of availOps) {
+      let line = newL.get(ai) ?? L[ai], old;
+      for (const o of ops) { [line, old] = setPair(line, o.fd, o.fp, '01'); }
+      for (const o of ops) { [line, old] = setPair(line, o.td, o.tp, o.flag); }
+      newL.set(ai, line);
+    }
+    // ── 組み立て: 書き換えなかった行は元のバイト列のまま
+    const enc = new TextEncoder(); // 書き換える行は数字・記号だけ（ASCII）なので、そのまま書ける
+    const asc = (t) => { if (/[^\x00-\x7f]/.test(t)) throw new Error('書き換える行に日本語が含まれています'); return enc.encode(t); };
+    const outLines = [];
+    const gridAt = {}; for (const name of JS) gridAt[idx[name][0]] = name;
+    let changed = newL.size;
+    for (let i = 0; i < N; i++) {
+      const gname = gridAt[i];
+      if (gname && touched[gname]) {
+        outLines.push(bLines[i]);
+        for (const c of grids[gname].cells) {
+          if (!c.dirty) { for (let k = c.a; k < c.b; k++) outLines.push(bLines[k]); continue; }
+          changed++;
+          if (c.ent.length) { outLines.push(asc(String(c.ent.length)), asc(`${c.ent.length},0,0,0`)); for (const x of c.ent) outLines.push(asc(x)); outLines.push(asc('0,0,0,0,0,0')); }
+          else outLines.push(asc('0'), asc('0,0,0,0'), asc('0,0,0,0,0,0'));
+        }
+        i = grids[gname].stop - 1; continue;
+      }
+      outLines.push(newL.has(i) ? asc(newL.get(i)) : bLines[i]);
+    }
+    let total = 0; for (const b of outLines) total += b.length; total += 2 * (outLines.length - 1);
+    const out = new Uint8Array(total); let o = 0;
+    outLines.forEach((b, k) => { out.set(b, o); o += b.length; if (k < outLines.length - 1) { out[o++] = 0x0D; out[o++] = 0x0A; } });
+    return { bytes: out, moved: reloc.length, changedLines: changed };
+  }
+
+  function _downloadBytes(bytes, name) {
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  // .ide 書き出し: 読み込んだ元のファイルがあれば、それを書き換える（設定が消えない）。無ければ今までどおり作り直す
+  async function exportIdeaFile() {
+    const meta = state.settings.ideSource;
+    if (!meta || !meta.id) return exportIdeaFileFresh();
+    let buf = null;
+    try { buf = await ideSourceGet(meta.id); } catch (e) { }
+    const fresh = (why) => showModalHTML('イデア形式で書き出す',
+      `<div style="line-height:1.7">${why}<br><br>このまま書き出すと、<b>先生の出勤できない時間・科目の禁則・担任などの設定は入りません</b>（全部「いつでも可」になります）。<br>元の .ide をもう一度読み込んでから書き出すと、設定を残したまま書き出せます。</div>`,
+      () => exportIdeaFileFresh(), '設定なしで書き出す', 'やめる');
+    if (!buf) return fresh('読み込んだ元の .ide ファイルが、このブラウザに残っていません。');
+    let res;
+    try { res = ideRewritePlacements(buf, meta, state.items, state.placements); }
+    catch (e) {
+      const list = (e.problems || []).slice(0, 12).map(x => `<li>${escapeHtml(x)}</li>`).join('');
+      return fresh(`元の .ide を書き換えられませんでした：${escapeHtml(e.message)}${list ? `<ul style="margin:6px 0 0 1.2em;font-size:12px">${list}${e.problems.length > 12 ? `<li>ほか ${e.problems.length - 12} 件</li>` : ''}</ul>` : ''}`);
+    }
+    const base = (meta.name || '時間割.ide').replace(/\.ide$/i, '');
+    const ts = new Date().toISOString().slice(0, 10);
+    const name = `${base}_駒入盤_${ts}.ide`.replace(/[\\/:*?"<>|]/g, '_');
+    _downloadBytes(res.bytes, name);
+    flash(res.moved ? `📤 「${name}」を書き出しました（動かしたマス ${res.moved}・設定はそのまま）` : `📤 「${name}」を書き出しました（配置の変更なし・元のファイルと同じ内容）`, 3200);
+  }
+
+  /* =======================
+     イデアのAI時間割 ネイティブ .ide エクスポート（マスタデータを作り直す方式・元のファイルが無い時用）
+  ======================= */
+  function exportIdeaFileFresh() {
     const schoolName = prompt('学校名を入力', state.settings.schoolName || '');
     if (schoolName === null) return;
 
@@ -1148,7 +1368,10 @@
       totalItems: Object.keys(items).length,
     };
 
-    return { schoolName, numDays, periodsByDay, subjectCfg, teacherCfg, roomCfg, items, rawRows, placements, placedCount, classPeriodOverride, diag };
+    // 書き出し（元のファイルを書き換える方式）で使う: クラス名 → ファイル内のクラス番号
+    const classIndex = {};
+    for (const [id, c] of Object.entries(classes)) { for (const nm of [c.full || c.short, c.short, c.full]) if (nm && classIndex[nm] == null) classIndex[nm] = Number(id); }
+    return { schoolName, numDays, periodsByDay, subjectCfg, teacherCfg, roomCfg, items, rawRows, placements, placedCount, classPeriodOverride, diag, classIndex };
   }
 
   async function importProjectFile(file) {
@@ -1248,8 +1471,9 @@
           `  教員: ${teaCount}名　教科: ${subCount}科目　授業コマ: ${clsCount}コマ\n` +
           `${teaNote}\n${placeNote}\n\n${qualityNote}\n\n現在の作業内容はすべて上書きされます。`) +
         `</div>` + statsHtml + lockOpt,
-        () => {
+        async () => {
           pushHistory('ideaImport');
+          await rememberIdeSource(buffer, parsed, file.name); // 書き出し用に元のファイルを保管
           state.rawRows = parsed.rawRows;
           state.subjectCfg = parsed.subjectCfg;
           state.teacherCfg = parsed.teacherCfg;
@@ -1345,6 +1569,7 @@
       // 既存settingsに上書き（不完全なキーで壊れないよう）
       Object.assign(state.settings, data.settings);
       if (!Array.isArray(data.settings.events)) state.settings.events = []; // 行事は読み込んだファイルのものだけにする
+      if (!data.settings.ideSource) state.settings.ideSource = null; // 元の .ide の控えも、読み込んだファイルのものだけ
     }
     if (data.placements && typeof data.placements === 'object') state.placements = data.placements;
     if (data.items && typeof data.items === 'object') state.items = normalizeItems(data.items);
