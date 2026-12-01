@@ -7416,3 +7416,5 @@ td.pt-ev { background: #fef3c7; text-align: center; vertical-align: middle; }
 .sheet-opts .so-adj { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #64748b; font-weight: 700; }
 .sheet-opts .so-adj input[type=range] { width: 96px; }
 .sheet-opts .so-adj b { min-width: 3.2em; color: #0f172a; font-variant-numeric: tabular-nums; }
+.km-it.km-choice { gap: 0; }
+.km-it.km-choice .km-m { line-height: 1.08; font-weight: 700; }

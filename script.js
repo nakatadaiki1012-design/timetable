@@ -15317,7 +15317,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         const sj = sheetSubj(it, 'abbr');
         let main, sub = '';
         if (kind === 'class') {
-          main = sj.isChoice ? '選択' : sj.main.replace(/^[1-6１-６]\s*年?\s*(?=[^\d\s・-]{2})/, '');
+          main = sj.isChoice ? (sj.abbrList || sj.list).join('・') : sj.main.replace(/^[1-6１-６]\s*年?\s*(?=[^\d\s・-]{2})/, '');
           if (o.showTea && (it.teas || []).length) sub = it.teas.length > 1 ? `${it.teas[0]}他` : it.teas[0];
         } else {
           main = (it.cls || []).length ? compactClsLabel(it.cls) : sj.main;
@@ -15326,6 +15326,19 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         // 2行目（科目・先生）は消さない。1コマ分の高さが足りない時は、1行に並べて小さく出す
         const avail = rowH / ids.length; // このコマに使える高さ(mm)
         const many = ids.length > 1 ? ' km-many' : '';
+        // 選択（同じ時間に別々の科目）: 「選択」とだけ書くと他と区別できないので、科目の略称を並べる。
+        // 1〜3行に分けて、いちばん字が大きくなる分け方にする（先生の名前は省いて場所をあける）
+        if (kind === 'class' && sj.isChoice) {
+          const names = [...new Set((sj.abbrList || sj.list).map(n => String(n).replace(/^[1-6１-６]\s*年?\s*(?=[^\d\s・-])/, '')).filter(Boolean))];
+          let best = null;
+          for (let L = 1; L <= Math.min(3, names.length); L++) {
+            const per = Math.ceil(names.length / L), lines = [];
+            for (let i = 0; i < names.length; i += per) lines.push(names.slice(i, i + per).join('・'));
+            const f = Math.min(mainBase, (avail * 0.88) / (L * 1.08), (W * 0.92) / Math.max(1, ...lines.map(textLen)));
+            if (!best || f > best.f) best = { f, lines };
+          }
+          return `<div class="km-it km-choice${many}" title="${escapeAttr(names.join('・'))}">${best.lines.map(l => `<div class="km-m" style="font-size:${best.f.toFixed(2)}mm">${sheetEsc(l)}</div>`).join('')}</div>`;
+        }
         if (sub && avail >= 4.6) {
           const fm = fit(main, Math.min(mainBase, avail * 0.46), W), fs = fit(sub, Math.min(subBase, avail * 0.3), W);
           return `<div class="km-it${many}"><div class="km-m" style="font-size:${fm.toFixed(2)}mm">${sheetEsc(main)}</div><div class="km-s" style="font-size:${fs.toFixed(2)}mm">${sheetEsc(sub)}</div></div>`;
