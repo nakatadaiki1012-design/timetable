@@ -583,6 +583,37 @@ await test('固定の時間: 固定科目は在庫に戻しても「残りを詰
   await pg.close2();
 });
 
+await test('許容（この問題はOK）: 許容した問題は数えない（ruleScore・提案の土台・問題の一覧）、取り消せる', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const s0 = ruleScore(state.placements, true); const list0 = listRuleProblems();
+    const pick = ['r4', 'sd', 'spd'].map(k => list0.find(p => p.kind === k)).filter(Boolean);
+    for (const p of pick) allowProblem(p);
+    const s1 = ruleScore(state.placements, true); const list1 = listRuleProblems(); const E = createSugEngine();
+    const res = { kinds: pick.map(p => p.kind), n0: list0.length, n1: list1.length, t0: s0.total, t1: s1.total, allowed: s1.allowedTotal, engine: Math.abs(E.cost() - s1.total) < 1,
+      gone: pick.every(p => !list1.some(q => q.key === p.key)), saved: (state.settings.allowedProblems || []).length };
+    for (const p of pick) unallowProblem(p.key);
+    res.back = Math.abs(ruleScore() - s0.total) < 0.01;
+    return res;
+  });
+  assert(r.kinds.length >= 2, 'テスト用の問題が見つからない: ' + JSON.stringify(r));
+  assert(r.t1 < r.t0 && r.allowed > 0, `許容しても点数が下がらない ${r.t0}→${r.t1}`);
+  assert(r.engine, '提案の土台の点数と合わない');
+  assert(r.gone && r.n1 === r.n0 - r.kinds.length, '許容した問題が一覧に残る: ' + JSON.stringify(r));
+  assert(r.saved === r.kinds.length, '許容が保存されない');
+  assert(r.back, '取り消しても点数が戻らない');
+  // 画面: 問題の一覧の「OK（許容）」と、学校設定の一覧
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  await pg.click('#btn-solve-problem'); await pg.waitForSelector('.ps-ok');
+  await pg.evaluate(() => document.querySelector('.ps-ok').click());
+  assert(await pg.evaluate(() => (state.settings.allowedProblems || []).length) === 1, '画面の「OK（許容）」で覚えない');
+  await pg.evaluate(() => document.getElementById('modal-ok').click());
+  await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(300);
+  assert(await pg.$('#allowed-list [data-unallow]'), '学校設定に許容の一覧が出ない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);

@@ -1571,7 +1571,8 @@
       Object.assign(state.settings, data.settings);
       if (!Array.isArray(data.settings.events)) state.settings.events = []; // 行事は読み込んだファイルのものだけにする
       if (!data.settings.ideSource) state.settings.ideSource = null;
-      if (!data.settings.fixedSlots) state.settings.fixedSlots = null; // 無ければ、下で今の位置から作る // 元の .ide の控えも、読み込んだファイルのものだけ
+      if (!data.settings.fixedSlots) state.settings.fixedSlots = null;
+      if (!Array.isArray(data.settings.allowedProblems)) state.settings.allowedProblems = []; // 許容も読み込んだファイルのものだけ // 無ければ、下で今の位置から作る // 元の .ide の控えも、読み込んだファイルのものだけ
     }
     if (data.placements && typeof data.placements === 'object') state.placements = data.placements;
     if (data.items && typeof data.items === 'object') state.items = normalizeItems(data.items);

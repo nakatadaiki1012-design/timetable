@@ -692,7 +692,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       lunchAfter: 4,
       events: [],               // 行事（学年集会・講演会など）[{id,name,day,periods,target,classes}]
       ruleWeights: {},          // ルールの点数の重み（空なら初期値）{hp:500, sd:300, ...}
-      fixedSlots: null,         // 固定の時間 {"科目|クラス": ['Mon4', ...]}（null なら未設定）
+      fixedSlots: null,
+      allowedProblems: [],      // 許容した問題 [{key, label, kind, savedAt}]（数えない）         // 固定の時間 {"科目|クラス": ['Mon4', ...]}（null なら未設定）
       roomConflict: true,
       teaDefaultMaxDaily: null,
       teaDefaultMaxConsec: 4
@@ -786,6 +787,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       if (state.settings.periodsByDay[d] !== ok) { state.settings.periodsByDay[d] = ok; fix.settings++; }
     }
     if (!_isObj(state.settings.classPeriodOverride)) { state.settings.classPeriodOverride = {}; fix.settings++; }
+    if (!Array.isArray(state.settings.allowedProblems)) { state.settings.allowedProblems = []; fix.settings++; }
     if (!_isObj(state.settings.ruleWeights)) { state.settings.ruleWeights = {}; fix.settings++; }
     if (!Array.isArray(state.settings.events)) { state.settings.events = []; fix.settings++; }
     {
@@ -2642,7 +2644,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       Object.assign(state.settings, data.settings);
       if (!Array.isArray(data.settings.events)) state.settings.events = []; // 行事は読み込んだファイルのものだけにする
       if (!data.settings.ideSource) state.settings.ideSource = null;
-      if (!data.settings.fixedSlots) state.settings.fixedSlots = null; // 無ければ、下で今の位置から作る // 元の .ide の控えも、読み込んだファイルのものだけ
+      if (!data.settings.fixedSlots) state.settings.fixedSlots = null;
+      if (!Array.isArray(data.settings.allowedProblems)) state.settings.allowedProblems = []; // 許容も読み込んだファイルのものだけ // 無ければ、下で今の位置から作る // 元の .ide の控えも、読み込んだファイルのものだけ
     }
     if (data.placements && typeof data.placements === 'object') state.placements = data.placements;
     if (data.items && typeof data.items === 'object') state.items = normalizeItems(data.items);
@@ -4591,7 +4594,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   const _isRealClass = (c) => /^\d+-\d+$/.test(String(c));
   function isMeetingItem(it) { return !(it.cls || []).length || !(it.cls || []).every(_isRealClass); }
   // placements: 調べる配置（省略で今の配置）。detail=true なら内訳 { total, rules:{key:{count, points}} }
+  // 許容した問題（「この問題はOK」）。キーは listRuleProblems と同じ（例 r4|先生|Fri、sd|科目|クラス|Mon）
+  let _alRef = null, _alSet = new Set();
+  function allowedProblemSet() { const a = state.settings && state.settings.allowedProblems; if (a !== _alRef) { _alRef = a; _alSet = new Set((Array.isArray(a) ? a : []).map(x => x && x.key).filter(Boolean)); } return _alSet; }
   function ruleScore(placements = state.placements, detail = false, weights = null) {
+    const AL = allowedProblemSet(); const al = {};
     const W = weights || ruleWeights();
     const IT = state.items; const LUNCH = Number(state.settings.lunchAfter || 0);
     const days = DAYS.filter(d => maxPeriod(d) > 0);
@@ -4618,12 +4625,12 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     for (const k in td) {
       const ps = [...new Set(td[k])].sort((a, b) => a - b); const [t, day] = k.split('|');
       (perT[t] ||= {})[day] = ps.length;
-      if (ps.length >= 6) cnt.f6 += ps.length - 5;
+      if (ps.length >= 6) { if (AL.has('f6|' + t + '|' + day)) al.f6 = (al.f6 || 0) + ps.length - 5; else cnt.f6 += ps.length - 5; }
       else if (ps.length === 5 && maxPeriod(day) < 7 && !meetDay[k]) cnt.f5++;
       let run = 1;
       for (let i = 1; i < ps.length; i++) {
         run = (ps[i] === ps[i - 1] + 1 && ps[i - 1] !== LUNCH) ? run + 1 : 1;
-        if (run === 3) cnt.r3++; if (run >= 4) cnt.r4++;
+        if (run === 3) cnt.r3++; if (run >= 4) { if (AL.has('r4|' + t + '|' + day)) al.r4 = (al.r4 || 0) + 1; else cnt.r4++; }
       }
     }
     for (const k in ma) { const a = ma[k]; for (const [p1, g1] of a) for (const [p2, g2] of a) if (p2 === p1 + 1 && p1 !== LUNCH && g1 !== g2) cnt.mas++; }
@@ -4634,24 +4641,24 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       if (ds.length < 2) continue;
       const xs = ds.map(d => perT[t][d] || 0); const tot = xs.reduce((a, b) => a + b, 0); if (tot < 5) continue;
       const m = tot / ds.length; let v = 0; for (const x of xs) v += (x - m) * (x - m); bal += v;
-      const dd = Math.max(...xs) - Math.min(...xs); if (dd > 2) cnt.spd += dd - 2;
+      const dd = Math.max(...xs) - Math.min(...xs); if (dd > 2) { if (AL.has('spd|' + t)) al.spd = (al.spd || 0) + dd - 2; else cnt.spd += dd - 2; }
     }
     cnt.bal = Math.round(bal * 10) / 10;
     for (const k in g) {
       const o = g[k]; if (o.n < 2) continue;
       // 1時間目: 週2〜3回の授業は1回まで、週4回以上は2回まで（ちょうど2回は別のルール fb2 で軽く数える）
-      { const lim = o.n >= 4 ? 2 : 1; if (o.f > lim) cnt.fb += o.f - lim; if (o.n >= 4 && o.f === 2) cnt.fb2++; }
+      { const lim = o.n >= 4 ? 2 : 1; const ok = AL.has('fb|' + k); if (o.f > lim) { if (ok) al.fb = (al.fb || 0) + o.f - lim; else cnt.fb += o.f - lim; } if (o.n >= 4 && o.f === 2) { if (ok) al.fb2 = (al.fb2 || 0) + 1; else cnt.fb2++; } }
       const amax = Math.ceil(o.n / 2); if (o.a > amax) cnt.ab += o.a - amax;
-      for (const d in o.days) if (o.days[d] > 1) cnt.sd += o.days[d] - 1;
+      for (const d in o.days) if (o.days[d] > 1) { if (AL.has('sd|' + k + '|' + d)) al.sd = (al.sd || 0) + o.days[d] - 1; else cnt.sd += o.days[d] - 1; }
       const di = days.map((d, i) => o.days[d] ? i : -1).filter(i => i >= 0);
       let adj = 0; for (let i = 1; i < di.length; i++) if (di[i] === di[i - 1] + 1) adj++;
       const mn = di.length <= 3 ? 0 : di.length === 4 ? 2 : 4; if (adj > mn) cnt.spr += adj - mn;
     }
-    for (const key in hg) { const a = hg[key]; for (const [p1, k1] of a) if (k1 === 'H') for (const [p2, k2] of a) if (k2 === 'T' && Math.abs(p1 - p2) === 1 && Math.min(p1, p2) !== LUNCH) cnt.hp++; }
+    for (const key in hg) { const a = hg[key]; const ok = AL.has('hp|' + key); for (const [p1, k1] of a) if (k1 === 'H') for (const [p2, k2] of a) if (k2 === 'T' && Math.abs(p1 - p2) === 1 && Math.min(p1, p2) !== LUNCH) { if (ok) al.hp = (al.hp || 0) + 1; else cnt.hp++; } }
     let total = 0; const rules = {};
-    for (const r of RULE_DEFS) { const pts = cnt[r.key] * W[r.key]; total += pts; rules[r.key] = { count: cnt[r.key], points: Math.round(pts * 10) / 10 }; }
+    for (const r of RULE_DEFS) { const pts = cnt[r.key] * W[r.key]; total += pts; rules[r.key] = { count: cnt[r.key], points: Math.round(pts * 10) / 10 , allowed: al[r.key] || 0 }; }
     total = Math.round(total * 10) / 10;
-    return detail ? { total, rules } : total;
+    return detail ? { total, rules, allowedTotal: Object.values(al).reduce((a, b) => a + b, 0) } : total;
   }
   /* =======================
      UI helpers
@@ -4955,9 +4962,12 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const d = sc ? sc.rules[r.key] : null; const changed = W[r.key] !== r.w;
       return `<tr class="${d && d.count ? 'has' : ''}"><td><div class="rule-name">${escapeHtml(r.name)}</div><div class="rule-note">${escapeHtml(r.note)}</div></td>
         <td><input type="number" min="0" max="9999" step="1" data-rule="${r.key}" value="${W[r.key]}" class="${changed ? 'changed' : ''}" title="初期値 ${r.w}"></td>
-        <td class="num">${d ? d.count : '−'}</td><td class="num">${d ? d.points : '−'}</td></tr>`;
+        <td class="num">${d ? d.count : '−'}${d && d.allowed ? `<div class="rule-note">許容 ${d.allowed}</div>` : ''}</td><td class="num">${d ? d.points : '−'}</td></tr>`;
     }).join('')}</tbody></table>`;
-    const tot = document.getElementById('rule-score-total'); if (tot) tot.textContent = sc ? `今の時間割の合計: ${sc.total} 点` : '';
+    const tot = document.getElementById('rule-score-total'); if (tot) tot.textContent = sc ? `今の時間割の合計: ${sc.total} 点${sc.allowedTotal ? `（許容 ${sc.allowedTotal}件は数えない）` : ''}` : '';
+    const alBox = document.getElementById('allowed-list');
+    if (alBox) { const a = state.settings.allowedProblems || []; alBox.innerHTML = a.length ? a.map(x => `<div class="allowed-row"><span>${escapeHtml(x.label || x.key)}</span><button class="btn secondary mini" data-unallow="${escapeAttr(x.key)}">取り消す</button></div>`).join('') : '<div class="muted small">まだありません</div>';
+      alBox.querySelectorAll('[data-unallow]').forEach(b => b.onclick = () => { unallowProblem(b.dataset.unallow); renderRuleScoreTable(); flash('許容を取り消しました'); }); }
     box.querySelectorAll('input[data-rule]').forEach(el => el.addEventListener('change', () => {
       const v = Math.max(0, Math.min(9999, Number(el.value)));
       if (!Number.isFinite(v)) return;
@@ -7998,36 +8008,37 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
   const _movable = (id) => !(state.placements[id] && state.placements[id].locked) && !isFixedSubjectItem(state.items[id]);
 
-  function listRuleProblems() {
+  function listRuleProblems(withAllowed = false) {
     const P = state.placements, IT = state.items, out = [];
     const days = DAYS.filter(d => maxPeriod(d) > 0);
     const teachers = new Set(); for (const id in IT) for (const t of (IT[id].teas || [])) teachers.add(t);
     for (const t of teachers) {
       for (const d of days) {
         const { ps, ids } = _tdPeriods(P, t, d);
-        for (const [a, b] of _runs(ps)) if (b - a + 1 >= 4) out.push({ kind: 'r4', t, d, label: `${_teaName(t)}先生 ${DAYJP[d]}曜 ${a}〜${b}限の${b - a + 1}連続`, pieces: ids, ok: (Q) => _maxRun(_tdPeriods(Q, t, d).ps) < 4, slotOk: (id, dd, p) => dd !== d || p < a - 1 || p > b + 1 });
-        if (ps.length >= 6) out.push({ kind: 'f6', t, d, label: `${_teaName(t)}先生 ${DAYJP[d]}曜が${ps.length}コマ`, pieces: ids, ok: (Q) => _tdPeriods(Q, t, d).ps.length < 6, slotOk: (id, dd) => dd !== d });
+        for (const [a, b] of _runs(ps)) if (b - a + 1 >= 4) out.push({ kind: 'r4', key: 'r4|' + t + '|' + d, t, d, label: `${_teaName(t)}先生 ${DAYJP[d]}曜 ${a}〜${b}限の${b - a + 1}連続`, pieces: ids, ok: (Q) => _maxRun(_tdPeriods(Q, t, d).ps) < 4, slotOk: (id, dd, p) => dd !== d || p < a - 1 || p > b + 1 });
+        if (ps.length >= 6) out.push({ kind: 'f6', key: 'f6|' + t + '|' + d, t, d, label: `${_teaName(t)}先生 ${DAYJP[d]}曜が${ps.length}コマ`, pieces: ids, ok: (Q) => _tdPeriods(Q, t, d).ps.length < 6, slotOk: (id, dd) => dd !== d });
       }
       const dd = _spread(P, t);
       if (dd >= 3) {
         const cn = _teacherDays(P, t).sort((x, y) => y[1] - x[1]); const hi = cn[0][0], lo = cn.filter(x => x[1] <= cn[cn.length - 1][1] + 1).map(x => x[0]);
-        out.push({ kind: 'spd', t, label: `${_teaName(t)}先生の曜日差（${cn.map(x => DAYJP[x[0]] + x[1]).join(' ')}）`, pieces: _tdPeriods(P, t, hi).ids, ok: (Q) => _spread(Q, t) <= 2, slotOk: (id, d2) => lo.includes(d2) });
+        out.push({ kind: 'spd', key: 'spd|' + t, t, label: `${_teaName(t)}先生の曜日差（${cn.map(x => DAYJP[x[0]] + x[1]).join(' ')}）`, pieces: _tdPeriods(P, t, hi).ids, ok: (Q) => _spread(Q, t) <= 2, slotOk: (id, d2) => lo.includes(d2) });
       }
     }
     const groups = {}; for (const id in IT) { if (isMeetingItem(IT[id]) || !P[id] || !P[id].day) continue; (groups[IT[id].subjKey + '|' + IT[id].cls.join(',')] ||= []).push(id); }
     for (const gk in groups) {
       const g = groups[gk]; if (g.length < 2) continue; const it0 = IT[g[0]]; const nm = `${it0.cls.join(',')} ${(state.subjectCfg[it0.subjKey] || {}).abbr || it0.subj}`;
       const lim = g.length >= 4 ? 2 : 1; const f = g.filter(id => P[id].period === 1);
-      if (f.length > lim) out.push({ kind: 'fb', gk, label: `${nm}の1時間目が${f.length}回（週${g.length}回）`, pieces: f, ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].period === 1).length <= lim, slotOk: (id, d, p) => p !== 1 });
+      if (f.length > lim) out.push({ kind: 'fb', key: 'fb|' + gk, gk, label: `${nm}の1時間目が${f.length}回（週${g.length}回）`, pieces: f, ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].period === 1).length <= lim, slotOk: (id, d, p) => p !== 1 });
       const dc = {}; for (const id of g) (dc[P[id].day] ||= []).push(id);
-      for (const d in dc) if (dc[d].length > 1) out.push({ kind: 'sd', gk, d, label: `${nm}が${DAYJP[d]}曜に${dc[d].length}回`, pieces: dc[d], ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].day === d).length <= 1, slotOk: (id, d2) => !Object.keys(dc).includes(d2) });
+      for (const d in dc) if (dc[d].length > 1) out.push({ kind: 'sd', key: 'sd|' + gk + '|' + d, gk, d, label: `${nm}が${DAYJP[d]}曜に${dc[d].length}回`, pieces: dc[d], ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].day === d).length <= 1, slotOk: (id, d2) => !Object.keys(dc).includes(d2) });
     }
     const hpSeen = new Set();
     for (const id in IT) { const it = IT[id]; if (!/保健/.test(it.subj || '') || !P[id] || !P[id].day || isMeetingItem(it)) continue;
       for (const c of it.cls) { const d = P[id].day, k = c + d; if (hpSeen.has(k)) continue; hpSeen.add(k); const pr = _hpPairs(P, c, d);
-        if (pr.length) out.push({ kind: 'hp', cls: c, d, label: `${c} ${DAYJP[d]}曜 保健と体育が続く`, pieces: [...new Set(pr.flat())], ok: (Q) => !_hpPairs(Q, c, d).length, slotOk: () => true }); } }
+        if (pr.length) out.push({ kind: 'hp', key: 'hp|' + c + '|' + d, cls: c, d, label: `${c} ${DAYJP[d]}曜 保健と体育が続く`, pieces: [...new Set(pr.flat())], ok: (Q) => !_hpPairs(Q, c, d).length, slotOk: () => true }); } }
     const order = ['hp', 'sd', 'f6', 'spd', 'r4', 'fb'];
-    return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+    const AL = allowedProblemSet(); // 許容した問題は一覧に出さない（opts.withAllowed で含める）
+    return out.filter(p => withAllowed || !AL.has(p.key)).map(p => ({ ...p, allowed: AL.has(p.key) })).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   }
 
   function ruleBreakdownText(before, after) {
@@ -8072,11 +8083,26 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return { list: list.slice(0, opts.max ?? 10), tried, reason };
   }
 
+  // 許容（「この問題はOK」）: 覚えて、ルールの点数・改善・この問題を解くの対象から外す
+  function allowProblem(p) {
+    const a = Array.isArray(state.settings.allowedProblems) ? state.settings.allowedProblems : [];
+    if (a.some(x => x.key === p.key)) return;
+    pushHistory('allowProblem');
+    state.settings.allowedProblems = a.concat([{ key: p.key, label: p.label, kind: p.kind, savedAt: Date.now() }]);
+    invalidateIndex(); markDirty('allowProblem'); flash(`「${p.label}」を許容しました（数えません）`);
+    try { renderRuleScoreTable(); } catch (e) { }
+  }
+  function unallowProblem(key) {
+    pushHistory('allowProblem');
+    state.settings.allowedProblems = (state.settings.allowedProblems || []).filter(x => x.key !== key);
+    invalidateIndex(); markDirty('allowProblem');
+  }
   // 画面: 問題の一覧 → 選ぶと、その問題を解く案
   async function openProblemSolver(filter = null) {
     const all = listRuleProblems(); const probs = filter ? all.filter(filter) : all;
     const kinds = { hp: '保健と体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', fb: '1時間目の偏り' };
-    const listHtml = probs.length ? probs.map((p, i) => `<button class="ps-item" data-i="${i}"><span class="ps-kind ps-${p.kind}">${kinds[p.kind]}</span>${escapeHtml(p.label)}</button>`).join('') : '<div class="muted">問題は見つかりませんでした</div>';
+    const nAllowed = allowedProblemSet().size;
+    const listHtml = (probs.length ? probs.map((p, i) => `<div class="ps-row"><button class="ps-item" data-i="${i}"><span class="ps-kind ps-${p.kind}">${kinds[p.kind]}</span>${escapeHtml(p.label)}</button><button class="btn secondary mini ps-ok" data-ok="${i}" title="この問題は数えない（学校設定で取り消せます）">OK（許容）</button></div>`).join('') : '<div class="muted">問題は見つかりませんでした</div>') + (nAllowed ? `<div class="muted small ps-allowed-note">許容した問題 ${nAllowed}件は一覧に出していません（学校設定で見られます）</div>` : '');
     showModalHTML('🎯 この問題を解く', `<div class="ps-wrap"><div class="ps-note">問題を選ぶと、その問題が消える案だけを探します（ルールの点数の変化が小さい順。点数が増える案も出します）。</div><div class="ps-list">${listHtml}</div><div id="ps-result" class="ps-result"></div></div>`, null, '閉じる', null, () => {
       const box = document.getElementById('ps-result');
       document.querySelectorAll('.ps-item').forEach(b => b.onclick = async () => {
@@ -8093,6 +8119,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         box.querySelectorAll('[data-pv]').forEach(x => x.onclick = () => { try { previewSuggestionMoves(r.list[+x.dataset.pv].moves); } catch (e) { } });
         box.querySelectorAll('[data-ap]').forEach(x => x.onclick = () => { const s = r.list[+x.dataset.ap]; document.getElementById('modal-ok')?.click(); applySuggestion(s); flash(`「${pr.label}」を解きました（${s.delta > 0 ? '+' : ''}${s.delta}点）`, 3000); });
       });
+      document.querySelectorAll('.ps-ok').forEach(b => b.onclick = () => { const p = probs[+b.dataset.ok]; allowProblem(p); b.closest('.ps-row').classList.add('ps-allowed'); b.disabled = true; b.textContent = '許容しました'; });
       if (probs.length === 1) document.querySelector('.ps-item')?.click();
     });
   }
@@ -8117,7 +8144,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const S = slotDay.length;
     const LUNCH = Number(state.settings.lunchAfter || 0);
     const roomOn = !!state.settings.roomConflict;
-    const W = ruleWeights();
+    const W = ruleWeights(); const AL = allowedProblemSet();
     const ids = Object.keys(IT);
     const span = {}, res = {}, par = {}, locked = {}, meta = {};
     for (const id of ids) {
@@ -8163,8 +8190,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const ps = []; let meet = false; const ma = [];
       for (let s = dayStart[d]; s < dayEnd[d]; s++) { const L = a[s]; if (!L.length) continue; ps.push(slotP[s]); for (const o of L) { if (meta[o].mt) meet = true; if (meta[o].ma) ma.push([slotP[s], meta[o].grade]); } }
       let c = 0; const n = ps.length;
-      if (n >= 6) c += W.f6 * (n - 5); else if (n === 5 && maxPeriod(d) < 7 && !meet) c += W.f5;
-      let run = 1; for (let i = 1; i < n; i++) { run = (ps[i] === ps[i - 1] + 1 && ps[i - 1] !== LUNCH) ? run + 1 : 1; if (run === 3) c += W.r3; if (run >= 4) c += W.r4; }
+      if (n >= 6) { if (!AL.has('f6|' + t + '|' + d)) c += W.f6 * (n - 5); } else if (n === 5 && maxPeriod(d) < 7 && !meet) c += W.f5;
+      let run = 1; for (let i = 1; i < n; i++) { run = (ps[i] === ps[i - 1] + 1 && ps[i - 1] !== LUNCH) ? run + 1 : 1; if (run === 3) c += W.r3; if (run >= 4 && !AL.has('r4|' + t + '|' + d)) c += W.r4; }
       for (const [p1, g1] of ma) for (const [p2, g2] of ma) if (p2 === p1 + 1 && p1 !== LUNCH && g1 !== g2) c += W.mas;
       return { c, n };
     }
@@ -8174,14 +8201,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const xs = ds.map(d => tdN[t + '|' + d] || 0); const tot = xs.reduce((a, b) => a + b, 0); if (tot < 5) return 0;
       const m = tot / ds.length; let v = 0; for (const x of xs) v += (x - m) * (x - m);
       const dd = Math.max(...xs) - Math.min(...xs);
-      return W.bal * v + (dd > 2 ? W.spd * (dd - 2) : 0);
+      return W.bal * v + (dd > 2 && !AL.has('spd|' + t) ? W.spd * (dd - 2) : 0);
     }
     function gCost(g) {
       let n = 0, f = 0, a = 0; const dc = {};
       for (const id of members[g]) { const s = pos[id]; if (s < 0) continue; n++; const p = slotP[s]; if (p === 1) f++; if (LUNCH && p > LUNCH) a++; dc[slotDay[s]] = (dc[slotDay[s]] || 0) + 1; }
       if (n < 2) return 0;
-      let c = 0; const lim = n >= 4 ? 2 : 1; if (f > lim) c += W.fb * (f - lim); if (n >= 4 && f === 2) c += W.fb2; const amax = Math.ceil(n / 2); if (a > amax) c += W.ab * (a - amax);
-      for (const d in dc) if (dc[d] > 1) c += W.sd * (dc[d] - 1);
+      let c = 0; const lim = n >= 4 ? 2 : 1; const fbOk = AL.has('fb|' + g); if (!fbOk && f > lim) c += W.fb * (f - lim); if (!fbOk && n >= 4 && f === 2) c += W.fb2; const amax = Math.ceil(n / 2); if (a > amax) c += W.ab * (a - amax);
+      for (const d in dc) if (dc[d] > 1 && !AL.has('sd|' + g + '|' + d)) c += W.sd * (dc[d] - 1);
       const di = days.map((d, i) => dc[d] ? i : -1).filter(i => i >= 0); let adj = 0; for (let i = 1; i < di.length; i++) if (di[i] === di[i - 1] + 1) adj++;
       const mn = di.length <= 3 ? 0 : di.length === 4 ? 2 : 4; if (adj > mn) c += W.spr * (adj - mn);
       return c;
@@ -8190,7 +8217,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const a = occ.get('C' + cl); if (!a) return 0; const H = [], T = [];
       for (let s = dayStart[d]; s < dayEnd[d]; s++) for (const o of a[s]) { const h = meta[o].hk; if (h === 'H') H.push(slotP[s]); else if (h === 'T') T.push(slotP[s]); }
       let n = 0; for (const p1 of H) for (const p2 of T) if (Math.abs(p1 - p2) === 1 && Math.min(p1, p2) !== LUNCH) n++;
-      return W.hp * n;
+      return AL.has('hp|' + cl + '|' + d) ? 0 : W.hp * n;
     }
     const part = new Map(); let total = 0;
     const setPart = (k, v) => { total += v - (part.get(k) || 0); part.set(k, v); };
@@ -19900,7 +19927,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.previewSuggestionMoves = previewSuggestionMoves;
       window.placeItem = placeItem;
       window.rebuildItems = rebuildMastersFromRaw;
-      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.deepImprove = deepImprove; window.deepImproveUI = deepImproveUI; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
+      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.deepImprove = deepImprove; window.deepImproveUI = deepImproveUI; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.allowProblem = allowProblem; window.unallowProblem = unallowProblem; window.allowedProblemSet = allowedProblemSet; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.applyBlockPlacement = applyBlockPlacement; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.rebuildFixedSlots = rebuildFixedSlots; window.fixedSlotsOf = fixedSlotsOf; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;

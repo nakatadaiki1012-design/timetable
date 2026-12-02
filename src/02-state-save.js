@@ -14,7 +14,8 @@
       lunchAfter: 4,
       events: [],               // 行事（学年集会・講演会など）[{id,name,day,periods,target,classes}]
       ruleWeights: {},          // ルールの点数の重み（空なら初期値）{hp:500, sd:300, ...}
-      fixedSlots: null,         // 固定の時間 {"科目|クラス": ['Mon4', ...]}（null なら未設定）
+      fixedSlots: null,
+      allowedProblems: [],      // 許容した問題 [{key, label, kind, savedAt}]（数えない）         // 固定の時間 {"科目|クラス": ['Mon4', ...]}（null なら未設定）
       roomConflict: true,
       teaDefaultMaxDaily: null,
       teaDefaultMaxConsec: 4
@@ -108,6 +109,7 @@
       if (state.settings.periodsByDay[d] !== ok) { state.settings.periodsByDay[d] = ok; fix.settings++; }
     }
     if (!_isObj(state.settings.classPeriodOverride)) { state.settings.classPeriodOverride = {}; fix.settings++; }
+    if (!Array.isArray(state.settings.allowedProblems)) { state.settings.allowedProblems = []; fix.settings++; }
     if (!_isObj(state.settings.ruleWeights)) { state.settings.ruleWeights = {}; fix.settings++; }
     if (!Array.isArray(state.settings.events)) { state.settings.events = []; fix.settings++; }
     {
