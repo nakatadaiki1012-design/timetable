@@ -42,7 +42,7 @@
   async function deepImprove(opts = {}) {
     const budget = opts.budgetMs ?? 5 * 60000; const stop = opts.shouldStop || (() => false); const onProgress = opts.onProgress || (() => { });
     const t0 = performance.now(); const left = () => budget - (performance.now() - t0);
-    let W = _clonePl(state.placements);
+    let W = _clonePl(opts.placements || state.placements); // もしもでは別の写しから始める
     const start = ruleScore(W);
     let best = start, bestW = _clonePl(W), cur = start;
     let round = 0, stagn = 0, kicks = 0, kickOk = 0, meetMoved = 0;

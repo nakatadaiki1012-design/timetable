@@ -7470,3 +7470,8 @@ body.improving #grid, body.improving .stock, body.improving #stock-list { pointe
 .ps-row { display: flex; align-items: center; gap: 6px; } .ps-row .ps-item { flex: 1; } .ps-row.ps-allowed .ps-item { opacity: .45; text-decoration: line-through; }
 .allowed-box { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #e2e8f0; display: flex; flex-direction: column; gap: 6px; }
 .allowed-row { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+
+/* 版の比較表 */
+.cmp-table td.cmp-good { background: #dcfce7; color: #166534; font-weight: 700; }
+.cmp-table td.cmp-bad { background: #fee2e2; color: #991b1b; font-weight: 700; }
+.cmp-table tr.cmp-total td { border-top: 2px solid #334155; font-weight: 800; }
