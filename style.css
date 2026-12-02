@@ -7431,3 +7431,22 @@ td.pt-ev { background: #fef3c7; text-align: center; vertical-align: middle; }
 .rule-table tr.has .num { color: #b91c1c; font-weight: 700; }
 .fixed-subj { margin-top: 14px; padding-top: 10px; border-top: 1px dashed #e2e8f0; display: flex; flex-direction: column; gap: 6px; }
 .fixed-subj input { width: 100%; max-width: 560px; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
+/* 🎯 この問題を解く */
+.ps-wrap { width: 100%; max-width: 100%; box-sizing: border-box; text-align: left; display: flex; flex-direction: column; gap: 8px; }
+.ps-note { font-size: 12px; color: #64748b; }
+.ps-list { display: flex; flex-direction: column; gap: 3px; max-height: 28vh; overflow: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px; }
+.ps-item { display: flex; gap: 8px; align-items: center; text-align: left; border: 0; background: transparent; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.ps-item:hover { background: #f1f5f9; } .ps-item.on { background: #e0e7ff; font-weight: 700; }
+.ps-kind { font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: #fee2e2; color: #991b1b; white-space: nowrap; }
+.ps-kind.ps-fb, .ps-kind.ps-spd { background: #fef3c7; color: #92400e; }
+.ps-result { max-height: 42vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.ps-busy, .ps-none { padding: 12px; border-radius: 8px; background: #f8fafc; font-size: 13px; }
+.ps-none { background: #fef2f2; color: #991b1b; }
+.ps-head { font-size: 12px; font-weight: 700; color: #334155; }
+.ps-sug { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.ps-sug-t { display: flex; justify-content: space-between; align-items: center; }
+.ps-delta { font-weight: 800; font-variant-numeric: tabular-nums; } .ps-delta.up { color: #b91c1c; } .ps-delta.down { color: #15803d; }
+.ps-bd { font-size: 12px; color: #0f172a; } .ps-mv { font-size: 11px; color: #64748b; }
+.ps-btns { display: flex; gap: 6px; justify-content: flex-start; flex-wrap: wrap; }
+.ps-sug, .ps-list, .ps-result { box-sizing: border-box; max-width: 100%; }
+.ps-item { flex-wrap: wrap; }

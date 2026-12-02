@@ -617,6 +617,11 @@
           const menu = [];
           menu.push({ muted: true, label: `${DAYJP[day]}${p}` });
           menu.push({ label: '📅 ここに行事を入れる（学年集会など）', act: 'cell_event', on: () => openEventsDialog({ day, p, cls: mode === 'class' ? rowKey : null, target: mode === 'class' ? null : 'all' }) });
+          try {
+            // このマスに関わる問題（先生の表ならその先生・その日、クラスの表ならそのクラス）
+            const here = listRuleProblems().filter(pr => mode === 'teacher' ? pr.t === rowKey && (!pr.d || pr.d === day) : (pr.pieces || []).some(x => (state.items[x]?.cls || []).includes(rowKey)) && (!pr.d || pr.d === day));
+            if (here.length) menu.push({ label: `🎯 この問題を解く（${here.length}件）`, act: 'cell_solve', on: () => openProblemSolver(pr => here.some(h => h.label === pr.label)) });
+          } catch (e) { }
           if (any) {
             menu.push({ label: 'このコマを在庫へ', act: 'cell_to_stock', on: () => toStock(any) });
             menu.push({ label: 'このコマをロック/解除', act: 'cell_lock', on: () => toggleLock(any) });

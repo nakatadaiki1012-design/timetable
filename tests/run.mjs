@@ -366,6 +366,50 @@ await test('1時間目のルール: 週2〜3回は1回まで・週4回以上は2
   await pg.close2();
 });
 
+await test('🎯 この問題を解く: 解く案だけを出し（違反0・固定コマは動かさない）、点数の内訳が付き、解けない時は理由が出る', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    const probs = listRuleProblems(); const kinds = [...new Set(probs.map(p => p.kind))];
+    const viol = () => { let n = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) n += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } return n; };
+    let solvedProbs = 0, bad = [], withReason = 0, checked = 0;
+    for (const p of probs.slice(0, 6)) {
+      const x = await solveRuleProblem(p, { budgetMs: 1500 }); checked++;
+      if (!x.list.length) { if (x.reason) withReason++; continue; }
+      solvedProbs++;
+      for (const s of x.list.slice(0, 3)) {
+        const keep = JSON.parse(JSON.stringify(state.placements));
+        for (const m of s.moves) state.placements[m.id] = null; for (const m of s.moves) state.placements[m.id] = { day: m.day, period: m.period, locked: false }; invalidateIndex();
+        if (!p.ok(state.placements)) bad.push('解けていない: ' + p.label); if (viol()) bad.push('違反: ' + p.label);
+        if (s.moves.some(m => isFixedSubjectItem(state.items[m.id]))) bad.push('固定コマが動いた: ' + p.label);
+        if (!/合計/.test(s.text)) bad.push('内訳が無い');
+        state.placements = keep; invalidateIndex();
+      }
+    }
+    // 関わるコマがすべて固定の問題を作って、理由が出るか
+    const fake = { kind: 'r4', label: 'テスト', pieces: Object.keys(state.items).filter(id => isFixedSubjectItem(state.items[id])).slice(0, 3), ok: () => false, slotOk: () => true };
+    const fx = await solveRuleProblem(fake, { budgetMs: 300 });
+    return { n: probs.length, kinds, solvedProbs, checked, withReason, bad, fixedReason: fx.reason };
+  });
+  assert(r.n > 0 && r.kinds.length >= 3, '問題が見つからない: ' + JSON.stringify(r));
+  assert(r.solvedProbs >= 3, '解く案が出た問題が少ない: ' + JSON.stringify(r));
+  assert(!r.bad.length, r.bad.slice(0, 3).join(' / '));
+  assert(r.solvedProbs + r.withReason === r.checked, '解けない時に理由が無い');
+  assert(/固定/.test(r.fixedReason), '固定コマの理由が出ない: ' + r.fixedReason);
+  // 画面: 問題を選ぶ → 案を採用 → その問題が消え、元に戻せる
+  const before = await pg.evaluate(() => listRuleProblems().length);
+  await pg.click('#btn-solve-problem'); await pg.waitForSelector('.ps-item');
+  await pg.evaluate(() => document.querySelector('.ps-item').click());
+  await pg.waitForSelector('[data-ap], .ps-none', { timeout: 15000 });
+  if (await pg.$('[data-ap]')) {
+    await pg.evaluate(() => document.querySelector('[data-ap]').click()); await pg.waitForTimeout(500);
+    const after = await pg.evaluate(() => listRuleProblems().length);
+    assert(after <= before, `問題が増えた ${before}→${after}`);
+  }
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);
