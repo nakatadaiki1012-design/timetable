@@ -1,0 +1,135 @@
+
+  /* =======================
+     「この問題を解く」提案
+     時間割の問題（4連続・6コマの日・曜日差・1時間目の偏り・同じ日に2回・保健と体育が続く）を1つ選ぶと、
+     その問題が消える案だけを出す。
+     ・問題に関わるコマ（ロック・改善で動かさない科目を除く）を1つずつ、問題が解ける枠だけを出発点に押し出し連鎖で探す
+     ・完成した案のうち、その問題が本当に消えるものだけを残し、ルールの点数の変化が小さい順に並べる（増える案も出す）
+     ・各案に点数の内訳（何が良くなり、何が悪くなるか）を付ける
+     ・1件も無ければ、解けない理由を出す
+  ======================= */
+  const RULE_SHORT = { hp: '保健体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', mas: '音美の学年切替', f5: '5コマの日', spr: '曜日の固まり', fb: '1時間目', fb2: '1時間目2回（週4以上）', ab: '午後の偏り', r3: '3連続', bal: 'ばらつき' };
+  const _teaName = (t) => (state.teacherCfg[t] && state.teacherCfg[t].abbr) || t;
+  function _tdPeriods(P, t, d) {
+    const ps = new Set(), ids = [];
+    for (const id in state.items) { const it = state.items[id], q = P[id]; if (!q || q.day !== d || !(it.teas || []).includes(t)) continue; ids.push(id); for (let k = 0; k < (it.span || 1); k++) ps.add(q.period + k); }
+    return { ps: [...ps].sort((a, b) => a - b), ids };
+  }
+  function _runs(ps) { // 昼休みで切れる連続のかたまり [[開始, 終了], ...]
+    const L = Number(state.settings.lunchAfter || 0); const out = []; let a = null, b = null;
+    for (const p of ps) { if (a != null && p === b + 1 && b !== L) b = p; else { if (a != null) out.push([a, b]); a = b = p; } }
+    if (a != null) out.push([a, b]); return out;
+  }
+  const _maxRun = (ps) => Math.max(0, ..._runs(ps).map(([a, b]) => b - a + 1));
+  function _teacherDays(P, t) {
+    const days = DAYS.filter(d => maxPeriod(d) > 0); const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {};
+    let ds = days.filter(d => (un[d] || []).length < maxPeriod(d)); if (!ds.length) ds = days;
+    return ds.map(d => [d, _tdPeriods(P, t, d).ps.length]);
+  }
+  const _spread = (P, t) => { const xs = _teacherDays(P, t).map(x => x[1]); const tot = xs.reduce((a, b) => a + b, 0); return tot < 5 || xs.length < 2 ? 0 : Math.max(...xs) - Math.min(...xs); };
+  function _groupOf(P, gk) { const ids = Object.keys(state.items).filter(id => !isMeetingItem(state.items[id]) && state.items[id].subjKey + '|' + state.items[id].cls.join(',') === gk && P[id] && P[id].day); return ids; }
+  function _hpPairs(P, c, d) {
+    const L = Number(state.settings.lunchAfter || 0); const H = [], T = [];
+    for (const id in state.items) { const it = state.items[id], q = P[id]; if (!q || q.day !== d || isMeetingItem(it) || !it.cls.includes(c)) continue; const k = /保健/.test(it.subj || '') ? H : /体育/.test(it.subj || '') ? T : null; if (k) for (let j = 0; j < (it.span || 1); j++) k.push([q.period + j, id]); }
+    const out = []; for (const [p1, a] of H) for (const [p2, b] of T) if (Math.abs(p1 - p2) === 1 && Math.min(p1, p2) !== L) out.push([a, b]); return out;
+  }
+  const _movable = (id) => !(state.placements[id] && state.placements[id].locked) && !isFixedSubjectItem(state.items[id]);
+
+  function listRuleProblems() {
+    const P = state.placements, IT = state.items, out = [];
+    const days = DAYS.filter(d => maxPeriod(d) > 0);
+    const teachers = new Set(); for (const id in IT) for (const t of (IT[id].teas || [])) teachers.add(t);
+    for (const t of teachers) {
+      for (const d of days) {
+        const { ps, ids } = _tdPeriods(P, t, d);
+        for (const [a, b] of _runs(ps)) if (b - a + 1 >= 4) out.push({ kind: 'r4', t, d, label: `${_teaName(t)}先生 ${DAYJP[d]}曜 ${a}〜${b}限の${b - a + 1}連続`, pieces: ids, ok: (Q) => _maxRun(_tdPeriods(Q, t, d).ps) < 4, slotOk: (id, dd, p) => dd !== d || p < a - 1 || p > b + 1 });
+        if (ps.length >= 6) out.push({ kind: 'f6', t, d, label: `${_teaName(t)}先生 ${DAYJP[d]}曜が${ps.length}コマ`, pieces: ids, ok: (Q) => _tdPeriods(Q, t, d).ps.length < 6, slotOk: (id, dd) => dd !== d });
+      }
+      const dd = _spread(P, t);
+      if (dd >= 3) {
+        const cn = _teacherDays(P, t).sort((x, y) => y[1] - x[1]); const hi = cn[0][0], lo = cn.filter(x => x[1] <= cn[cn.length - 1][1] + 1).map(x => x[0]);
+        out.push({ kind: 'spd', t, label: `${_teaName(t)}先生の曜日差（${cn.map(x => DAYJP[x[0]] + x[1]).join(' ')}）`, pieces: _tdPeriods(P, t, hi).ids, ok: (Q) => _spread(Q, t) <= 2, slotOk: (id, d2) => lo.includes(d2) });
+      }
+    }
+    const groups = {}; for (const id in IT) { if (isMeetingItem(IT[id]) || !P[id] || !P[id].day) continue; (groups[IT[id].subjKey + '|' + IT[id].cls.join(',')] ||= []).push(id); }
+    for (const gk in groups) {
+      const g = groups[gk]; if (g.length < 2) continue; const it0 = IT[g[0]]; const nm = `${it0.cls.join(',')} ${(state.subjectCfg[it0.subjKey] || {}).abbr || it0.subj}`;
+      const lim = g.length >= 4 ? 2 : 1; const f = g.filter(id => P[id].period === 1);
+      if (f.length > lim) out.push({ kind: 'fb', gk, label: `${nm}の1時間目が${f.length}回（週${g.length}回）`, pieces: f, ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].period === 1).length <= lim, slotOk: (id, d, p) => p !== 1 });
+      const dc = {}; for (const id of g) (dc[P[id].day] ||= []).push(id);
+      for (const d in dc) if (dc[d].length > 1) out.push({ kind: 'sd', gk, d, label: `${nm}が${DAYJP[d]}曜に${dc[d].length}回`, pieces: dc[d], ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].day === d).length <= 1, slotOk: (id, d2) => !Object.keys(dc).includes(d2) });
+    }
+    const hpSeen = new Set();
+    for (const id in IT) { const it = IT[id]; if (!/保健/.test(it.subj || '') || !P[id] || !P[id].day || isMeetingItem(it)) continue;
+      for (const c of it.cls) { const d = P[id].day, k = c + d; if (hpSeen.has(k)) continue; hpSeen.add(k); const pr = _hpPairs(P, c, d);
+        if (pr.length) out.push({ kind: 'hp', cls: c, d, label: `${c} ${DAYJP[d]}曜 保健と体育が続く`, pieces: [...new Set(pr.flat())], ok: (Q) => !_hpPairs(Q, c, d).length, slotOk: () => true }); } }
+    const order = ['hp', 'sd', 'f6', 'spd', 'r4', 'fb'];
+    return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  }
+
+  function ruleBreakdownText(before, after) {
+    const parts = [];
+    for (const r of RULE_DEFS) { if (r.key === 'bal') continue; const d = Math.round((after.rules[r.key].count - before.rules[r.key].count) * 10) / 10; if (d) parts.push(`${RULE_SHORT[r.key] || r.name} ${d > 0 ? '+' : '−'}${Math.abs(d)}`); }
+    const dt = Math.round((after.total - before.total) * 10) / 10;
+    return { text: parts.join('、') + (parts.length ? '、' : '') + `合計 ${dt > 0 ? '+' : dt < 0 ? '−' : '±'}${Math.abs(dt)}点`, delta: dt };
+  }
+
+  // 1つの問題を解く案を探す。戻り値 { list:[{moves, delta, text, title, reason}], reason（無い時の理由）, tried }
+  async function solveRuleProblem(pr, opts = {}) {
+    const budget = opts.budgetMs ?? 4000; const t0 = performance.now();
+    const pieces = pr.pieces.filter(_movable);
+    const fixedHere = pr.pieces.filter(id => !_movable(id)).map(id => { const it = state.items[id], q = state.placements[id]; return `${(state.subjectCfg[it.subjKey] || {}).abbr || it.subj}${q && q.day ? `（${DAYJP[q.day]}${q.period}）` : ''}`; });
+    if (!pieces.length) return { list: [], tried: 0, reason: `動かせるコマがありません。関わるコマがすべて固定です：${[...new Set(fixedHere)].join('・')}` };
+    const base = ruleScore(state.placements, true);
+    const seen = new Set(), list = []; let tried = 0;
+    for (let i = 0; i < pieces.length; i++) {
+      const id = pieces[i]; const left = budget - (performance.now() - t0); if (left < 100) break;
+      const per = Math.max(250, left / (pieces.length - i));
+      const sugs = await chainSuggestions(id, { budgetMs: per, maxResults: 24, lockFixed: true, slotOk: (s, E) => pr.slotOk(id, E.slotDay[s], E.slotP[s]) });
+      for (const sg of sugs) {
+        if (sg.isBackToOrigin) continue; tried++;
+        const k = movesKey(sg.moves); if (seen.has(k)) continue; seen.add(k);
+        const Q = { ...state.placements }; for (const m of sg.moves) Q[m.id] = null; for (const m of sg.moves) Q[m.id] = { day: m.day, period: m.period, locked: false };
+        if (!pr.ok(Q)) continue;
+        const after = ruleScore(Q, true); const bd = ruleBreakdownText(base, after);
+        list.push({ ...sg, delta: bd.delta, text: bd.text.replace(new RegExp(`(${RULE_SHORT[pr.kind]} −\\d+)`), '$1（解決）') });
+      }
+    }
+    list.sort((a, b) => a.delta - b.delta || a.moves.length - b.moves.length);
+    let reason = '';
+    if (!list.length) {
+      if (fixedHere.length) reason = `固定コマ（${[...new Set(fixedHere)].slice(0, 4).join('・')}）が関わっていて、動かせるコマだけでは解けませんでした。`;
+      else reason = 'コマを動かすだけでは解けませんでした。';
+      // クラスの空き枠
+      const cls = [...new Set(pieces.flatMap(id => state.items[id].cls || []))].filter(c => /^\d+-\d+$/.test(c));
+      const full = cls.filter(c => { const ix = buildIndex(); return DAYS.filter(d => maxPeriod(d) > 0).every(d => { for (let p = 1; p <= maxPeriod(d); p++) if (!(ix.cls?.[c]?.[d]?.[p] || []).length) return false; return true; }); });
+      if (full.length) reason += ` ${full.slice(0, 4).join('・')} のクラスは空き枠がありません（入れ替えしかできません）。`;
+      reason += `（${tried}通りの案を調べました）`;
+    }
+    return { list: list.slice(0, opts.max ?? 10), tried, reason };
+  }
+
+  // 画面: 問題の一覧 → 選ぶと、その問題を解く案
+  async function openProblemSolver(filter = null) {
+    const all = listRuleProblems(); const probs = filter ? all.filter(filter) : all;
+    const kinds = { hp: '保健と体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', fb: '1時間目の偏り' };
+    const listHtml = probs.length ? probs.map((p, i) => `<button class="ps-item" data-i="${i}"><span class="ps-kind ps-${p.kind}">${kinds[p.kind]}</span>${escapeHtml(p.label)}</button>`).join('') : '<div class="muted">問題は見つかりませんでした</div>';
+    showModalHTML('🎯 この問題を解く', `<div class="ps-wrap"><div class="ps-note">問題を選ぶと、その問題が消える案だけを探します（ルールの点数の変化が小さい順。点数が増える案も出します）。</div><div class="ps-list">${listHtml}</div><div id="ps-result" class="ps-result"></div></div>`, null, '閉じる', null, () => {
+      const box = document.getElementById('ps-result');
+      document.querySelectorAll('.ps-item').forEach(b => b.onclick = async () => {
+        document.querySelectorAll('.ps-item').forEach(x => x.classList.toggle('on', x === b));
+        const pr = probs[+b.dataset.i]; const tok = (openProblemSolver._tok = (openProblemSolver._tok || 0) + 1);
+        box.innerHTML = `<div class="ps-busy">🔍 「${escapeHtml(pr.label)}」を解く案を探しています…</div>`;
+        const r = await solveRuleProblem(pr, { budgetMs: window.__SUG_DEEP ? 10000 : 4000 });
+        if (tok !== openProblemSolver._tok) return;
+        openProblemSolver._last = r;
+        if (!r.list.length) { box.innerHTML = `<div class="ps-none">✖ ${escapeHtml(r.reason)}</div>`; return; }
+        box.innerHTML = `<div class="ps-head">${r.list.length}件の案（点数の変化が小さい順）</div>` + r.list.map((s, i) => `<div class="ps-sug"><div class="ps-sug-t"><b>${s.moves.length}コマを動かす</b><span class="ps-delta ${s.delta > 0 ? 'up' : 'down'}">${s.delta > 0 ? '+' : ''}${s.delta}点</span></div>
+          <div class="ps-bd">${escapeHtml(s.text)}</div><div class="ps-mv">${escapeHtml(s.reason[1] || s.reason[0] || '')}</div>
+          <div class="ps-btns"><button class="btn secondary mini" data-pv="${i}">👁 見る</button><button class="btn primary mini" data-ap="${i}">✓ この案にする</button></div></div>`).join('');
+        box.querySelectorAll('[data-pv]').forEach(x => x.onclick = () => { try { previewSuggestionMoves(r.list[+x.dataset.pv].moves); } catch (e) { } });
+        box.querySelectorAll('[data-ap]').forEach(x => x.onclick = () => { const s = r.list[+x.dataset.ap]; document.getElementById('modal-ok')?.click(); applySuggestion(s); flash(`「${pr.label}」を解きました（${s.delta > 0 ? '+' : ''}${s.delta}点）`, 3000); });
+      });
+      if (probs.length === 1) document.querySelector('.ps-item')?.click();
+    });
+  }

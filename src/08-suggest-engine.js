@@ -132,6 +132,7 @@
      戻り値: [{ moves:[{id, day, period, fromDay, fromPeriod}], g, depth }]（g が良い順・最初の移動先が違う案を優先） */
   async function sugChainSearch(targetId, opts = {}) {
     const E = opts.engine || createSugEngine();
+    if (opts.lockFixed && !opts.engine) for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true; // 改善で動かさない科目も動かさない
     const budget = opts.budgetMs ?? 2500, K = opts.beam ?? 80, maxDepth = opts.maxDepth ?? 10, maxCf = opts.maxConflicts ?? 3;
     const want = opts.maxResults ?? 8;
     // 評価の重み（初期値は依頼どおり f = g + 30×宙 + 5×移動）。見つからない時のやり直しでは「収まること」を優先する
@@ -161,6 +162,7 @@
       const st0 = { ops: [], floating: [targetId], moved: new Set(), g: 0, n: 0, first: null };
       for (let s = 0; s < E.S; s++) {
         if (!stat[s] || s === startPos) continue;
+        if (opts.slotOk && !opts.slotOk(s, E)) continue; // 「この問題を解く」: 問題が解ける枠だけを出発点にする
         const cf = E.conflicts(targetId, s); if (!cf || cf.size > maxCf + 1) continue;
         if ([...cf].some(o => E.locked[o])) continue;
         beam.push(child(st0, targetId, s, cf));
