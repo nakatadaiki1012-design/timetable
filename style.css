@@ -7461,3 +7461,6 @@ td.pt-ev { background: #fef3c7; text-align: center; vertical-align: middle; }
 /* 改善中は時間割を操作できないようにする */
 body.improving #grid, body.improving .stock, body.improving #stock-list { pointer-events: none; opacity: .65; }
 #improving-banner { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9000; background: #1e293b; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; box-shadow: 0 6px 20px rgba(0,0,0,.25); pointer-events: none; }
+.fixed-slots { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.fixed-slots input { padding: 3px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
+.fixed-slots .rule-table input { text-align: left; width: 180px; }

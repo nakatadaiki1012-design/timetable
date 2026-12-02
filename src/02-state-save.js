@@ -14,6 +14,7 @@
       lunchAfter: 4,
       events: [],               // 行事（学年集会・講演会など）[{id,name,day,periods,target,classes}]
       ruleWeights: {},          // ルールの点数の重み（空なら初期値）{hp:500, sd:300, ...}
+      fixedSlots: null,         // 固定の時間 {"科目|クラス": ['Mon4', ...]}（null なら未設定）
       roomConflict: true,
       teaDefaultMaxDaily: null,
       teaDefaultMaxConsec: 4

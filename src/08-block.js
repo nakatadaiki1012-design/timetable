@@ -33,8 +33,15 @@
     const budget = opts.budgetMs ?? 10000; const stop = opts.shouldStop || (() => false); const onProgress = opts.onProgress || (() => { });
     const LUNCH = Number(state.settings.lunchAfter || 0);
     const t0 = performance.now(); let lastYield = t0;
-    const E = createSugEngine();
     const all = groups.flatMap(g => g.members.flatMap(m => m.ids));
+    // 連続配置はグループの時間を決め直す機能なので、探している間はグループの「固定の時間」を外す（終わったら戻す）
+    const fsSaved = state.settings.fixedSlots;
+    if (fsSaved) { const keys = new Set(all.map(id => (state.items[id].subj || '') + '|' + (state.items[id].cls || []).join(','))); const nm = {}; for (const k of Object.keys(fsSaved)) if (!keys.has(k)) nm[k] = fsSaved[k]; state.settings.fixedSlots = nm; }
+    try { return await _placeBlockGroupsCore(groups, all, opts, t0, lastYield, budget, stop, onProgress, LUNCH); }
+    finally { state.settings.fixedSlots = fsSaved; invalidateIndex(); }
+  }
+  async function _placeBlockGroupsCore(groups, all, opts, t0, lastYield, budget, stop, onProgress, LUNCH) {
+    const E = createSugEngine();
     for (const id of all) E.move(id, -1); // 対象のコマはいったん外して探す
     const base = E.mark();
     const days = E.days;
@@ -108,6 +115,21 @@
     return { ok: true, tried, valid, lunch: chosen.cand.lunch, bumped: chosen.cand.bumped.length, moves: chosen.changes, groupIds: all };
   }
 
+  // 連続配置の結果を時間割に入れる。グループのコマはロックし、固定の時間も置いた位置に書き換える。違反が出たら元に戻して false
+  function applyBlockPlacement(r) {
+    const backup = {}; for (const m of r.moves) backup[m.id] = state.placements[m.id];
+    const fsBackup = state.settings.fixedSlots;
+    const grp = new Set(r.groupIds);
+    for (const m of r.moves) state.placements[m.id] = null;
+    for (const m of r.moves) if (m.day) state.placements[m.id] = { day: m.day, period: m.period, locked: grp.has(m.id) || !!(backup[m.id] && backup[m.id].locked) };
+    if (fsBackup) { const nm = { ...fsBackup }; const touched = new Set();
+      for (const id of r.groupIds) { const it = state.items[id], q = state.placements[id]; const k = (it.subj || '') + '|' + (it.cls || []).join(','); if (!touched.has(k)) { nm[k] = []; touched.add(k); } if (q && q.day) nm[k].push(q.day + q.period); }
+      state.settings.fixedSlots = nm; }
+    invalidateIndex();
+    let v = 0; for (const m of r.moves) if (m.day) v += (validatePlacement(m.id, m.day, m.period, 'safe', null).blocks || []).length;
+    if (v) { for (const id in backup) state.placements[id] = backup[id]; state.settings.fixedSlots = fsBackup; invalidateIndex(); return false; }
+    markDirty('blockPlace'); return true;
+  }
   async function openBlockPlacer() {
     const kwSaved = (state.settings.blockKeyword || '体育');
     const render = (kw) => {
@@ -129,14 +151,8 @@
         msg.textContent = '探しています…';
         const r = await placeBlockGroups(sel, { budgetMs: +document.getElementById('bp-sec').value * 1000, onProgress: (p) => { msg.textContent = `探しています… ${p.tried}通り（使える並べ方 ${p.valid}）`; } });
         if (!r.ok) { msg.textContent = '✖ ' + r.reason; return; }
-        const backup = {}; for (const m of r.moves) backup[m.id] = state.placements[m.id];
         pushHistory('blockPlace');
-        const grp = new Set(r.groupIds);
-        for (const m of r.moves) state.placements[m.id] = null;
-        for (const m of r.moves) if (m.day) state.placements[m.id] = { day: m.day, period: m.period, locked: grp.has(m.id) || !!(backup[m.id] && backup[m.id].locked) };
-        invalidateIndex();
-        let v = 0; for (const m of r.moves) if (m.day) v += (validatePlacement(m.id, m.day, m.period, 'safe', null).blocks || []).length;
-        if (v) { for (const id in backup) state.placements[id] = backup[id]; invalidateIndex(); msg.textContent = '✖ 確かめたところ違反が出たので取り消しました'; return; }
+        if (!applyBlockPlacement(r)) { msg.textContent = '✖ 確かめたところ違反が出たので取り消しました'; return; }
         markDirty('blockPlace'); rerenderAll(); broadcastState();
         msg.textContent = `✓ ${sel.map(g => g.grade + '年').join('・')}を連続配置しました（${r.tried}通り試し、どかして入れ直したコマ ${r.bumped}、昼休みまたぎ ${r.lunch}）。置いたコマはロックしました`;
         flash(msg.textContent, 4000);

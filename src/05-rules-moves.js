@@ -308,7 +308,7 @@
     return null;
   }
   // AI配置・提案・改善が共通で使う「置けない時間」。クラスの時限数（classPeriodOverride）もここで守る
-  function isForbiddenForItem(it, day, p) { return p > maxPeriodForItem(it, day) || isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p); }
+  function isForbiddenForItem(it, day, p) { return p > maxPeriodForItem(it, day) || isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p) || isOutsideFixedSlot(it, day, p); }
   function isUnavailableForTeacher(tea, day, period) {
     const tcfg = state.teacherCfg[tea] || {};
     // v43: allowedMode — only listed slots are allowed; everything else is unavailable
@@ -337,6 +337,9 @@
     // fixed forbid
     for (let dp = 0; dp < it.span; dp++) {
       if (isForbiddenForSubject(it.subjKey, day, period + dp)) blocks.push(jisenRule(it.subjKey) ? `自選は${(jisenRule(it.subjKey).day && DAYJP[jisenRule(it.subjKey).day]) || '指定の曜日'}の最後のコマにしか置けません` : `固定禁則: ${DAYJP[day]}${period + dp}`);
+    }
+    for (let dp = 0; dp < it.span; dp++) {
+      if (isOutsideFixedSlot(it, day, period + dp)) { const a = fixedSlotsOf(it); blocks.push(`固定の時間以外: ${it.subj}は ${a.map(x => DAYJP[x.slice(0, 3)] + x.slice(3)).join('・')} に置きます`); break; }
     }
     for (let dp = 0; dp < it.span; dp++) {
       const eb = eventBlocking(it, day, period + dp);

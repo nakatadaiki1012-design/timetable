@@ -1496,6 +1496,7 @@
           if (parsed.roomCfg) state.roomCfg = parsed.roomCfg;
           // per-class 時限数（早帰り等で授業の無い余分なコマをグレー表示）
           state.settings.classPeriodOverride = parsed.classPeriodOverride || {};
+          try { const fm = rebuildFixedSlots(); if (Object.keys(fm).length) setTimeout(() => flash(`固定の時間を、今の位置から ${Object.keys(fm).length} 件設定しました（学校設定で確認・修正できます）`, 4000), 600); } catch (e) { }
           sanitizeState('イデア読込');
           invalidateIndex();
           markDirty('ideaImport');
@@ -1569,13 +1570,15 @@
       // 既存settingsに上書き（不完全なキーで壊れないよう）
       Object.assign(state.settings, data.settings);
       if (!Array.isArray(data.settings.events)) state.settings.events = []; // 行事は読み込んだファイルのものだけにする
-      if (!data.settings.ideSource) state.settings.ideSource = null; // 元の .ide の控えも、読み込んだファイルのものだけ
+      if (!data.settings.ideSource) state.settings.ideSource = null;
+      if (!data.settings.fixedSlots) state.settings.fixedSlots = null; // 無ければ、下で今の位置から作る // 元の .ide の控えも、読み込んだファイルのものだけ
     }
     if (data.placements && typeof data.placements === 'object') state.placements = data.placements;
     if (data.items && typeof data.items === 'object') state.items = normalizeItems(data.items);
     if (opts.lockAll) { for (const id in state.placements) { const p = state.placements[id]; if (p && p.day) p.locked = true; } }
     if (Array.isArray(data.snapshots)) state.snapshots = data.snapshots;
     sanitizeState(opts.reason === 'cloudOpen' ? 'クラウドから開く' : 'プロジェクト読込');
+    try { if (!state.settings.fixedSlots) rebuildFixedSlots(); } catch (e) { }
     invalidateIndex();
     markDirty(opts.reason || 'projectImport');
     try { markRawBaseline(); } catch (e) { } // 読み込んだ内容を基準にする（読込そのものを「変更」と取り違えない）
