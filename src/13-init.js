@@ -453,6 +453,14 @@
       const t = b.dataset.label || (b.dataset.label = b.textContent); b.textContent = '⏹ 改善を止める'; b.classList.add('danger');
       try { await polishTeacherRunsAndSpread({ budgetMs: 20000 }); } finally { b.textContent = t; b.classList.remove('danger'); }
     });
+    $('#btn-eject-fill')?.addEventListener('click', async (ev) => {
+      const b = ev.currentTarget;
+      if (improveIsRunning()) { improveStop(); b.textContent = '🧩 止めています…'; return; }
+      const n = Object.keys(state.items).filter(id => !(state.placements[id] && state.placements[id].day)).length;
+      const go = async () => { const t = b.dataset.label || (b.dataset.label = b.textContent); b.textContent = '⏹ 詰めるのを止める'; b.classList.add('danger'); try { await ejectFillUI({ budgetMs: 30000 }); } finally { b.textContent = t; b.classList.remove('danger'); } };
+      if (!n) { flash('在庫にコマはありません'); return; }
+      showModal('残りを詰める', `在庫にある ${n} コマを、ほかのコマを押し出しながら置きます（元のファイルで置かれていなかったコマも含みます）。よろしいですか？`, go);
+    });
     $('#btn-analyze')?.addEventListener('click', () => showTimetableAnalysis());
     $('#btn-set-manager')?.addEventListener('click', () => openSetManager());
     $('#btn-project-save')?.addEventListener('click', () => exportProjectFile());
@@ -1409,7 +1417,7 @@
       window.previewSuggestionMoves = previewSuggestionMoves;
       window.placeItem = placeItem;
       window.rebuildItems = rebuildMastersFromRaw;
-      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
+      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;

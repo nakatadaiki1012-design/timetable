@@ -410,6 +410,36 @@ await test('🎯 この問題を解く: 解く案だけを出し（違反0・固
   await pg.close2();
 });
 
+await test('🧩 残りを詰める: 在庫に戻して空きを埋められた時間割でも、押し出しながら置き直す（違反0・置いてある固定コマは動かさない）', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    const IT = state.items; const viol = () => { let n = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) n += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } return n; };
+    const stock = () => Object.keys(IT).filter(id => !(state.placements[id] && state.placements[id].day)).length;
+    const s0 = stock();
+    // 6コマを在庫に戻し、ほかのコマを40回空きへ動かして、そのままでは戻せない形にする
+    let seed = 3; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const cand = Object.keys(IT).filter(id => state.placements[id]?.day && !state.placements[id].locked && !isFixedSubjectItem(IT[id]));
+    const pick = []; while (pick.length < 6) { const id = cand[Math.floor(rnd() * cand.length)]; if (!pick.includes(id)) pick.push(id); }
+    for (const id of pick) state.placements[id] = null; invalidateIndex();
+    const days = DAYS.filter(d => maxPeriod(d) > 0);
+    for (let i = 0, k = 0; i < 40 && k < 2000; k++) { const id = cand[Math.floor(rnd() * cand.length)]; if (pick.includes(id)) continue; const d = days[Math.floor(rnd() * days.length)], p = 1 + Math.floor(rnd() * maxPeriod(d)); const q = state.placements[id]; if (q.day === d && q.period === p) continue; if ((validatePlacement(id, d, p, 'safe', null).blocks || []).length) continue; state.placements[id] = { day: d, period: p, locked: false }; invalidateIndex(); i++; }
+    // 置いてある固定コマは動かない（在庫の固定コマは置いてよい）
+    const fixedPlaced = Object.keys(IT).filter(id => isFixedSubjectItem(IT[id]) && state.placements[id]?.day);
+    const fx = () => fixedPlaced.map(id => id + state.placements[id]?.day + state.placements[id]?.period).join();
+    const fx0 = fx(), sBefore = stock();
+    const res = await ejectFillUI({ budgetMs: 12000 });
+    return { s0, sBefore, sAfter: stock(), v: viol(), fixedSame: fx() === fx0, msg: document.getElementById('ai-status').textContent };
+  });
+  assert(r.sBefore === r.s0 + 6, 'テストの準備が違う ' + JSON.stringify(r));
+  assert(r.sAfter <= r.s0, `在庫が元に戻らない ${r.sBefore}→${r.sAfter}（元 ${r.s0}）`);
+  assert(r.v === 0, '違反が出た');
+  assert(r.fixedSame, '固定コマが動いた');
+  assert(/在庫/.test(r.msg), '結果が表示されない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);
