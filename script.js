@@ -3058,6 +3058,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   let __idxCache = null;
   function invalidateIndex() { __idxCache = null; _jisenCache = null; }
 
+  const _lastSeenPlace = {};
   function buildIndex() {
     if (__idxCache) return __idxCache;
     // Returns indexes to quickly check conflicts
@@ -3066,6 +3067,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const it = state.items[id];
       const plc = state.placements[id];
       if (!plc) continue;
+      if (plc.day) _lastSeenPlace[id] = { day: plc.day, period: plc.period }; // 在庫に戻した後で「元の枠」が分かるように
       for (let dp = 0; dp < it.span; dp++) {
         const day = plc.day; const p = plc.period + dp;
         // teacher
@@ -7638,6 +7640,24 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
 
   // 押し出し連鎖の探索の結果を、提案の形（applySuggestion で使える形）にする
+  // 在庫のコマが「元いた枠」: 直前の「元に戻す」の記録（在庫へ戻した操作の前）→ 画面が最後に見た位置、の順に探す
+  function sugOriginOf(id) {
+    const q = state.placements[id]; if (q && q.day) return { day: q.day, period: q.period };
+    try { for (let i = historyPast.length - 1; i >= Math.max(0, historyPast.length - 5); i--) { const h = historyPast[i] && historyPast[i].placements && historyPast[i].placements[id]; if (h && h.day) return { day: h.day, period: h.period }; } } catch (e) { }
+    return _lastSeenPlace[id] || null;
+  }
+  // 何も変わらない案か: 「授業×クラス×先生」ごとの枠の集合が、動かす前と同じ（同じ授業どうしの入れ替え・元の枠に戻すだけ）
+  function sugIsNoChange(moves, targetId, origin) {
+    const key = (id) => { const it = state.items[id]; return [it.subjKey, (it.cls || []).join(','), (it.teas || []).join(',')].join('|'); };
+    const before = {}, after = {};
+    for (const m of moves) {
+      const q = m.id === targetId && !(state.placements[m.id] && state.placements[m.id].day) ? origin : state.placements[m.id];
+      if (!q || !q.day) return false; // 元の枠が分からない在庫のコマは「変わる」とみなす
+      (before[key(m.id)] ||= []).push(q.day + q.period); (after[key(m.id)] ||= []).push(m.day + m.period);
+    }
+    for (const k in after) if ((before[k] || []).sort().join() !== after[k].sort().join()) return false;
+    return true;
+  }
   async function chainSuggestions(id, opts = {}) {
     // 見つからなければ、時間の残りで探し方を広げてやり直す（ビームを広く・深く・ぶつかるコマを多めに・一度動かしたコマも動かす）
     const budget = opts.budgetMs ?? 2500; const t0 = performance.now();
@@ -7645,10 +7665,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     let res = [];
     for (const st of stages) {
       const left = budget - (performance.now() - t0); if (left < 150) break;
-      res = await sugChainSearch(id, { ...opts, ...st, budgetMs: left });
+      res = await sugChainSearch(id, { ...opts, ...st, budgetMs: left, maxResults: (opts.maxResults ?? 8) + 8 });
       if (res.length) break;
     }
     const it = state.items[id];
+    const origin = sugOriginOf(id); const backToOrigin = [];
     const out = res.map(r => {
       // 最後にもう一度、今までの判定（validatePlacement）で確かめる
       const backup = {}; for (const m of r.moves) backup[m.id] = state.placements[m.id];
@@ -7660,6 +7681,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       invalidateIndex();
       if (bad) return null;
       const me = r.moves.find(m => m.id === id);
+      // 何も変わらない案は出さない。在庫のコマを元の枠へ戻すだけの案は、最後に「元の場所に戻す」として出す
+      if (sugIsNoChange(r.moves, id, origin)) {
+        if (!(state.placements[id] && state.placements[id].day) && r.moves.length === 1) backToOrigin.push({ title: `↩ 元の場所に戻す: ${DAYJP[me.day]}${me.period}限`, score: 5, reason: ['在庫に戻す前の場所です（時間割は元のまま）'], moves: r.moves, noStock: true, chainDepth: 0, isChain: true, isBackToOrigin: true, deltaScore: r.g });
+        return null;
+      }
       const others = r.moves.filter(m => m.id !== id);
       const desc = others.map(m => { const o = state.items[m.id]; const sc = state.subjectCfg[o?.subjKey] || {}; return `${(sc.abbr || o?.subj || m.id)}[${(o?.cls || []).join(',')}] ${m.fromDay ? DAYJP[m.fromDay] + m.fromPeriod : '在庫'}→${DAYJP[m.day]}${m.period}`; }).join(' → ');
       return {
@@ -7669,7 +7695,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           r.g < 0 ? `👍 ルールの点数が ${-r.g} 点良くなります` : r.g > 0 ? `△ ルールの点数が ${r.g} 点増えます` : 'ルールの点数は変わりません'],
         moves: r.moves, noStock: true, chainDepth: others.length, isChain: true, deltaScore: r.g,
       };
-    }).filter(Boolean);
+    }).filter(Boolean).slice(0, opts.maxResults ?? 8).concat(backToOrigin.slice(0, 1));
     out.stats = res.stats;
     return out;
   }
@@ -19175,7 +19201,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.previewSuggestionMoves = previewSuggestionMoves;
       window.placeItem = placeItem;
       window.rebuildItems = rebuildMastersFromRaw;
-      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
+      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;

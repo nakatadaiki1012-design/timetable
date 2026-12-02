@@ -47,6 +47,7 @@
   let __idxCache = null;
   function invalidateIndex() { __idxCache = null; _jisenCache = null; }
 
+  const _lastSeenPlace = {};
   function buildIndex() {
     if (__idxCache) return __idxCache;
     // Returns indexes to quickly check conflicts
@@ -55,6 +56,7 @@
       const it = state.items[id];
       const plc = state.placements[id];
       if (!plc) continue;
+      if (plc.day) _lastSeenPlace[id] = { day: plc.day, period: plc.period }; // 在庫に戻した後で「元の枠」が分かるように
       for (let dp = 0; dp < it.span; dp++) {
         const day = plc.day; const p = plc.period + dp;
         // teacher
