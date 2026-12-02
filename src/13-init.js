@@ -828,7 +828,9 @@
             aiRunner.stop = false;
             if (btnRun) { btnRun.textContent = 'AI探索開始'; btnRun.classList.remove('danger'); btnRun.disabled = false; }
             // 仕上げ: 先生の4連続/3連続・同じ授業の時間帯の偏りを、衝突を作らない入替で減らす
-            setTimeout(() => { try { polishTeacherRunsAndSpread({ budgetMs: 10000 }); } catch (e) { console.warn('[polish]', e); } }, 50);
+            // 仕上げの改善が終わるまで、AI探索のボタンは「仕上げ中」のまま（終わる前に操作して古い結果で上書きしないように）
+            if (btnRun) { btnRun.textContent = '仕上げの改善中…'; btnRun.disabled = true; }
+            setTimeout(() => { Promise.resolve().then(() => polishTeacherRunsAndSpread({ budgetMs: 10000 })).catch(e => console.warn('[polish]', e)).finally(() => { if (btnRun) { btnRun.textContent = 'AI探索開始'; btnRun.disabled = false; } }); }, 50);
             // プログレスバーをリセット
             const pb = document.getElementById('ai-progress-bar');
             if (pb) pb.style.width = '0%';
@@ -1419,6 +1421,7 @@
       window.previewSuggestionMoves = previewSuggestionMoves;
       window.placeItem = placeItem;
       window.rebuildItems = rebuildMastersFromRaw;
+      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;

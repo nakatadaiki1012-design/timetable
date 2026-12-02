@@ -96,7 +96,8 @@
         const locked = !!plc?.locked;
         const span = it.span || 1;
         const par = !!it.parallel;
-        const score = (locked ? 1000 : 0) + span * 10 + (par ? 2 : 0) + (it.teas?.length || 0) + (it.cls?.length || 0) + (it.rooms?.length || 0);
+        const fixed = isFixedSubjectItem(it); // ロック済み・改善で動かさない科目は必ず残す（外すのはもう片方）
+        const score = (locked ? 1000 : 0) + (fixed ? 1000 : 0) + span * 10 + (par ? 2 : 0) + (it.teas?.length || 0) + (it.cls?.length || 0) + (it.rooms?.length || 0);
         return { id, score };
       }).sort((a, b) => b.score - a.score);
       return ranked[0]?.id || ids[0];
@@ -112,12 +113,14 @@
         const keep = pickKeep(ids);
         for (const id of ids) {
           if (id === keep) continue;
+          if (state.placements[id]?.locked || isFixedSubjectItem(state.items[id])) continue; // 固定は外さない
           toStash.add(id);
         }
       };
 
       // teacher conflicts (parallel-only is exempt)
       for (const tea in idx.tea) {
+        if (tea === '(未)') continue; // 先生が未設定のコマどうしは重なりではない
         const byDay = idx.tea[tea] || {};
         for (const day in byDay) {
           const byP = byDay[day] || {};
@@ -146,8 +149,10 @@
         }
       }
 
-      // room conflicts (always)
+      // room conflicts（教室衝突の設定がONの時だけ。教室が未設定「(未)」のコマどうしは重なりではない。
+      // 以前はここで、教室の無い総合などを全クラス分「重なり」とみなして在庫へ戻していた）
       for (const r in idx.room) {
+        if (r === '(未)' || !state.settings.roomConflict) continue;
         const byDay = idx.room[r] || {};
         for (const day in byDay) {
           const byP = byDay[day] || {};
@@ -159,6 +164,11 @@
         }
       }
 
+      // 重なり以外の違反（クラス時限上限・禁則・先生の出勤不可など）のコマも在庫へ（固定は外さない）
+      for (const id in state.placements) {
+        const q = state.placements[id]; if (!q || !q.day || q.locked || isFixedSubjectItem(state.items[id]) || toStash.has(id)) continue;
+        if (staticBlocks(state.items[id], q.day, q.period).length) toStash.add(id);
+      }
       let changed = 0;
       for (const id of toStash) {
         if (!state.placements[id]) continue;
@@ -173,7 +183,7 @@
     markDirty('fixDupAll');
     rerenderAll();
     broadcastState();
-    flash(`二重を解消: ${moved.size}コマを在庫へ退避`);
+    flash(`違反をまとめて解消: ${moved.size}コマを在庫へ退避（ロック・改善で動かさない科目は外しません）`);
   }
 
   function teacherConsecRun(tea, day) {
@@ -297,7 +307,8 @@
     for (const c of (it.cls || [])) { const ev = eventAt(c, day, p); if (ev) return { ev, cls: c }; }
     return null;
   }
-  function isForbiddenForItem(it, day, p) { return isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p); }
+  // AI配置・提案・改善が共通で使う「置けない時間」。クラスの時限数（classPeriodOverride）もここで守る
+  function isForbiddenForItem(it, day, p) { return p > maxPeriodForItem(it, day) || isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p); }
   function isUnavailableForTeacher(tea, day, period) {
     const tcfg = state.teacherCfg[tea] || {};
     // v43: allowedMode — only listed slots are allowed; everything else is unavailable

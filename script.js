@@ -3107,7 +3107,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         const locked = !!plc?.locked;
         const span = it.span || 1;
         const par = !!it.parallel;
-        const score = (locked ? 1000 : 0) + span * 10 + (par ? 2 : 0) + (it.teas?.length || 0) + (it.cls?.length || 0) + (it.rooms?.length || 0);
+        const fixed = isFixedSubjectItem(it); // ロック済み・改善で動かさない科目は必ず残す（外すのはもう片方）
+        const score = (locked ? 1000 : 0) + (fixed ? 1000 : 0) + span * 10 + (par ? 2 : 0) + (it.teas?.length || 0) + (it.cls?.length || 0) + (it.rooms?.length || 0);
         return { id, score };
       }).sort((a, b) => b.score - a.score);
       return ranked[0]?.id || ids[0];
@@ -3123,12 +3124,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         const keep = pickKeep(ids);
         for (const id of ids) {
           if (id === keep) continue;
+          if (state.placements[id]?.locked || isFixedSubjectItem(state.items[id])) continue; // 固定は外さない
           toStash.add(id);
         }
       };
 
       // teacher conflicts (parallel-only is exempt)
       for (const tea in idx.tea) {
+        if (tea === '(未)') continue; // 先生が未設定のコマどうしは重なりではない
         const byDay = idx.tea[tea] || {};
         for (const day in byDay) {
           const byP = byDay[day] || {};
@@ -3157,8 +3160,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         }
       }
 
-      // room conflicts (always)
+      // room conflicts（教室衝突の設定がONの時だけ。教室が未設定「(未)」のコマどうしは重なりではない。
+      // 以前はここで、教室の無い総合などを全クラス分「重なり」とみなして在庫へ戻していた）
       for (const r in idx.room) {
+        if (r === '(未)' || !state.settings.roomConflict) continue;
         const byDay = idx.room[r] || {};
         for (const day in byDay) {
           const byP = byDay[day] || {};
@@ -3170,6 +3175,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         }
       }
 
+      // 重なり以外の違反（クラス時限上限・禁則・先生の出勤不可など）のコマも在庫へ（固定は外さない）
+      for (const id in state.placements) {
+        const q = state.placements[id]; if (!q || !q.day || q.locked || isFixedSubjectItem(state.items[id]) || toStash.has(id)) continue;
+        if (staticBlocks(state.items[id], q.day, q.period).length) toStash.add(id);
+      }
       let changed = 0;
       for (const id of toStash) {
         if (!state.placements[id]) continue;
@@ -3184,7 +3194,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     markDirty('fixDupAll');
     rerenderAll();
     broadcastState();
-    flash(`二重を解消: ${moved.size}コマを在庫へ退避`);
+    flash(`違反をまとめて解消: ${moved.size}コマを在庫へ退避（ロック・改善で動かさない科目は外しません）`);
   }
 
   function teacherConsecRun(tea, day) {
@@ -3308,7 +3318,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     for (const c of (it.cls || [])) { const ev = eventAt(c, day, p); if (ev) return { ev, cls: c }; }
     return null;
   }
-  function isForbiddenForItem(it, day, p) { return isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p); }
+  // AI配置・提案・改善が共通で使う「置けない時間」。クラスの時限数（classPeriodOverride）もここで守る
+  function isForbiddenForItem(it, day, p) { return p > maxPeriodForItem(it, day) || isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p); }
   function isUnavailableForTeacher(tea, day, period) {
     const tcfg = state.teacherCfg[tea] || {};
     // v43: allowedMode — only listed slots are allowed; everything else is unavailable
@@ -7536,6 +7547,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
 
   // 画面から使う形: 進み具合を表示し、最後に違反・配置数を確かめてから反映（1回の「元に戻す」で戻せる）
   let _improveRunning = null;
+  // 改善を始めた時の配置の印（反映の直前に、途中で時間割が変わっていないか確かめる）
+  const _placeSig = () => Object.keys(state.placements).sort().map(id => { const q = state.placements[id]; return q && q.day ? id + q.day + q.period : ''; }).join('|');
+  // 改善している間は、作成画面の時間割を操作できないようにする（古い計算で上書きしないように）
+  const _setBusy = (on, text) => { document.body.classList.toggle('improving', !!on); let b = document.getElementById('improving-banner'); if (on) { if (!b) { b = document.createElement('div'); b.id = 'improving-banner'; document.body.appendChild(b); } b.textContent = text || '⏳ 改善中です。終わるか止めるまで、時間割は操作できません'; } else if (b) b.remove(); };
   function improveIsRunning() { return !!_improveRunning; }
   function improveStop() { if (_improveRunning) _improveRunning.stop = true; }
   async function improveByRulesUI(opts = {}) {
@@ -7544,6 +7559,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const statusEl = document.getElementById('ai-status');
     const pb = document.getElementById('ai-progress-bar');
     const show = (t) => { if (statusEl) statusEl.textContent = t; };
+    const sig0 = _placeSig(); _setBusy(true);
     try {
       const viol = () => { let n = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) n += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } return n; };
       const placedN = () => Object.values(state.placements).filter(q => q && q.day).length;
@@ -7553,6 +7569,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         onProgress: (p) => { if (pb) pb.style.width = Math.round(p.frac * 100) + '%'; show(`🧹 改善中… ルールの点数 ${Math.round(p.start)} → ${Math.round(p.best)}（${Math.round(p.frac * 100)}%・止めるにはもう一度押す）`); } });
       if (pb) pb.style.width = '0%';
       if (!r.changes.length || r.best >= r.start - 1e-9) { show(`🧹 改善できる所は見つかりませんでした（ルールの点数 ${before.total}）`); flash('改善できる所は見つかりませんでした'); return { before, after: before, changed: 0 }; }
+      if (_placeSig() !== sig0) { show('🧹 改善の途中で時間割が変わったので、結果は反映しませんでした'); flash('途中で時間割が変わったので反映しませんでした'); return { before, after: before, changed: 0 }; }
       const backup = {}; for (const c of r.changes) backup[c.id] = state.placements[c.id];
       pushHistory('improveByRules');
       for (const c of r.changes) state.placements[c.id] = null;
@@ -7570,7 +7587,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const msg = `🧹 ルールの点数 ${before.total} → ${after.total}（${r.changes.length}コマ移動${r.stopped ? '・途中で止めました' : ''}）${diff ? '：' + diff : ''}`;
       show(msg); flash(msg, 5000);
       return { before, after, changed: r.changes.length };
-    } finally { _improveRunning = null; }
+    } finally { _improveRunning = null; _setBusy(false); }
   }
 
   /* =======================
@@ -7592,6 +7609,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       for (const id in state.items) { const q = P0[id]; if (!q || !q.day || q.locked || isFixedSubjectItem(state.items[id])) continue; if ((validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length) { ejected0.push(id); P0[id] = null; invalidateIndex(); any = true; } }
       if (!any) break;
     }
+    const sigAfterEject = JSON.stringify(Object.keys(state.placements).map(id => state.placements[id] && state.placements[id].day ? id + state.placements[id].day + state.placements[id].period : ''));
     const E = createSugEngine();
     for (const id of E.ids) if (isFixedSubjectItem(state.items[id])) E.locked[id] = true;
     const unplaced = () => E.ids.filter(id => E.pos[id] < 0 && E.staticSlots(id).count > 0);
@@ -7632,7 +7650,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     }
     const changes = [];
     if (bestU < startU) for (const id of E.ids) { const q = state.placements[id]; const to = E.toPlacement(bestPos[id]); const same = (!to && !(q && q.day)) || (to && q && q.day === to.day && q.period === to.period); if (!same) changes.push({ id, to }); }
-    return { ejected0, startU, bestU, changes, iter, chainOk, kicks, ms: Math.round(performance.now() - t0), stopped: stop() };
+    return { ejected0, startU, bestU, changes, iter, chainOk, kicks, ms: Math.round(performance.now() - t0), stopped: stop(), sigAfterEject };
   }
   async function ejectFillUI(opts = {}) {
     if (_improveRunning) return null;
@@ -7641,11 +7659,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const show = (t) => { if (statusEl) statusEl.textContent = t; };
     const viol = () => { let n = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) n += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } return n; };
     const backupAll = JSON.parse(JSON.stringify(state.placements));
+    _setBusy(true, '⏳ 残りを詰めています。終わるか止めるまで、時間割は操作できません');
     try {
-      pushHistory('ejectFill');
+      pushHistory('ejectFill'); // 違反のコマを在庫へ戻す前の状態に、1回の「元に戻す」で戻れるように
       const v0 = viol();
       const r = await ejectFill({ ...opts, shouldStop: () => run.stop, onProgress: (p) => { if (pb) pb.style.width = Math.round(p.frac * 100) + '%'; show(`🧩 残りを詰めています… 在庫 ${p.startU} → ${p.bestU}（止めるにはもう一度押す）`); } });
       if (pb) pb.style.width = '0%';
+      // ejectFill は最初に違反のコマを state から外すので、その後の配置と比べる
+      if (JSON.stringify(Object.keys(state.placements).map(id => state.placements[id] && state.placements[id].day ? id + state.placements[id].day + state.placements[id].period : '')) !== r.sigAfterEject) { state.placements = backupAll; invalidateIndex(); rerenderAll(); show('🧩 途中で時間割が変わったので、結果は反映しませんでした'); return null; }
       for (const c of r.changes) state.placements[c.id] = null;
       for (const c of r.changes) if (c.to) state.placements[c.id] = { day: c.to.day, period: c.to.period, locked: false };
       invalidateIndex();
@@ -7655,7 +7676,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const msg = `🧩 在庫 ${r.startU + r.ejected0.length} → ${r.bestU}${r.ejected0.length ? `（違反していた ${r.ejected0.length} コマを一度在庫へ）` : ''}・違反 ${v1}${r.stopped ? '・途中で止めました' : ''}`;
       show(msg); flash(msg, 5000);
       return { ...r, viol: v1 };
-    } finally { _improveRunning = null; }
+    } finally { _improveRunning = null; _setBusy(false); }
   }
 
   /* =======================
@@ -19087,7 +19108,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
             aiRunner.stop = false;
             if (btnRun) { btnRun.textContent = 'AI探索開始'; btnRun.classList.remove('danger'); btnRun.disabled = false; }
             // 仕上げ: 先生の4連続/3連続・同じ授業の時間帯の偏りを、衝突を作らない入替で減らす
-            setTimeout(() => { try { polishTeacherRunsAndSpread({ budgetMs: 10000 }); } catch (e) { console.warn('[polish]', e); } }, 50);
+            // 仕上げの改善が終わるまで、AI探索のボタンは「仕上げ中」のまま（終わる前に操作して古い結果で上書きしないように）
+            if (btnRun) { btnRun.textContent = '仕上げの改善中…'; btnRun.disabled = true; }
+            setTimeout(() => { Promise.resolve().then(() => polishTeacherRunsAndSpread({ budgetMs: 10000 })).catch(e => console.warn('[polish]', e)).finally(() => { if (btnRun) { btnRun.textContent = 'AI探索開始'; btnRun.disabled = false; } }); }, 50);
             // プログレスバーをリセット
             const pb = document.getElementById('ai-progress-bar');
             if (pb) pb.style.width = '0%';
@@ -19678,6 +19701,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.previewSuggestionMoves = previewSuggestionMoves;
       window.placeItem = placeItem;
       window.rebuildItems = rebuildMastersFromRaw;
+      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;

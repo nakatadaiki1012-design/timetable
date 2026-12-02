@@ -124,6 +124,10 @@
 
   // 画面から使う形: 進み具合を表示し、最後に違反・配置数を確かめてから反映（1回の「元に戻す」で戻せる）
   let _improveRunning = null;
+  // 改善を始めた時の配置の印（反映の直前に、途中で時間割が変わっていないか確かめる）
+  const _placeSig = () => Object.keys(state.placements).sort().map(id => { const q = state.placements[id]; return q && q.day ? id + q.day + q.period : ''; }).join('|');
+  // 改善している間は、作成画面の時間割を操作できないようにする（古い計算で上書きしないように）
+  const _setBusy = (on, text) => { document.body.classList.toggle('improving', !!on); let b = document.getElementById('improving-banner'); if (on) { if (!b) { b = document.createElement('div'); b.id = 'improving-banner'; document.body.appendChild(b); } b.textContent = text || '⏳ 改善中です。終わるか止めるまで、時間割は操作できません'; } else if (b) b.remove(); };
   function improveIsRunning() { return !!_improveRunning; }
   function improveStop() { if (_improveRunning) _improveRunning.stop = true; }
   async function improveByRulesUI(opts = {}) {
@@ -132,6 +136,7 @@
     const statusEl = document.getElementById('ai-status');
     const pb = document.getElementById('ai-progress-bar');
     const show = (t) => { if (statusEl) statusEl.textContent = t; };
+    const sig0 = _placeSig(); _setBusy(true);
     try {
       const viol = () => { let n = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) n += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } return n; };
       const placedN = () => Object.values(state.placements).filter(q => q && q.day).length;
@@ -141,6 +146,7 @@
         onProgress: (p) => { if (pb) pb.style.width = Math.round(p.frac * 100) + '%'; show(`🧹 改善中… ルールの点数 ${Math.round(p.start)} → ${Math.round(p.best)}（${Math.round(p.frac * 100)}%・止めるにはもう一度押す）`); } });
       if (pb) pb.style.width = '0%';
       if (!r.changes.length || r.best >= r.start - 1e-9) { show(`🧹 改善できる所は見つかりませんでした（ルールの点数 ${before.total}）`); flash('改善できる所は見つかりませんでした'); return { before, after: before, changed: 0 }; }
+      if (_placeSig() !== sig0) { show('🧹 改善の途中で時間割が変わったので、結果は反映しませんでした'); flash('途中で時間割が変わったので反映しませんでした'); return { before, after: before, changed: 0 }; }
       const backup = {}; for (const c of r.changes) backup[c.id] = state.placements[c.id];
       pushHistory('improveByRules');
       for (const c of r.changes) state.placements[c.id] = null;
@@ -158,7 +164,7 @@
       const msg = `🧹 ルールの点数 ${before.total} → ${after.total}（${r.changes.length}コマ移動${r.stopped ? '・途中で止めました' : ''}）${diff ? '：' + diff : ''}`;
       show(msg); flash(msg, 5000);
       return { before, after, changed: r.changes.length };
-    } finally { _improveRunning = null; }
+    } finally { _improveRunning = null; _setBusy(false); }
   }
 
   /* =======================
@@ -180,6 +186,7 @@
       for (const id in state.items) { const q = P0[id]; if (!q || !q.day || q.locked || isFixedSubjectItem(state.items[id])) continue; if ((validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length) { ejected0.push(id); P0[id] = null; invalidateIndex(); any = true; } }
       if (!any) break;
     }
+    const sigAfterEject = JSON.stringify(Object.keys(state.placements).map(id => state.placements[id] && state.placements[id].day ? id + state.placements[id].day + state.placements[id].period : ''));
     const E = createSugEngine();
     for (const id of E.ids) if (isFixedSubjectItem(state.items[id])) E.locked[id] = true;
     const unplaced = () => E.ids.filter(id => E.pos[id] < 0 && E.staticSlots(id).count > 0);
@@ -220,7 +227,7 @@
     }
     const changes = [];
     if (bestU < startU) for (const id of E.ids) { const q = state.placements[id]; const to = E.toPlacement(bestPos[id]); const same = (!to && !(q && q.day)) || (to && q && q.day === to.day && q.period === to.period); if (!same) changes.push({ id, to }); }
-    return { ejected0, startU, bestU, changes, iter, chainOk, kicks, ms: Math.round(performance.now() - t0), stopped: stop() };
+    return { ejected0, startU, bestU, changes, iter, chainOk, kicks, ms: Math.round(performance.now() - t0), stopped: stop(), sigAfterEject };
   }
   async function ejectFillUI(opts = {}) {
     if (_improveRunning) return null;
@@ -229,11 +236,14 @@
     const show = (t) => { if (statusEl) statusEl.textContent = t; };
     const viol = () => { let n = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) n += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } return n; };
     const backupAll = JSON.parse(JSON.stringify(state.placements));
+    _setBusy(true, '⏳ 残りを詰めています。終わるか止めるまで、時間割は操作できません');
     try {
-      pushHistory('ejectFill');
+      pushHistory('ejectFill'); // 違反のコマを在庫へ戻す前の状態に、1回の「元に戻す」で戻れるように
       const v0 = viol();
       const r = await ejectFill({ ...opts, shouldStop: () => run.stop, onProgress: (p) => { if (pb) pb.style.width = Math.round(p.frac * 100) + '%'; show(`🧩 残りを詰めています… 在庫 ${p.startU} → ${p.bestU}（止めるにはもう一度押す）`); } });
       if (pb) pb.style.width = '0%';
+      // ejectFill は最初に違反のコマを state から外すので、その後の配置と比べる
+      if (JSON.stringify(Object.keys(state.placements).map(id => state.placements[id] && state.placements[id].day ? id + state.placements[id].day + state.placements[id].period : '')) !== r.sigAfterEject) { state.placements = backupAll; invalidateIndex(); rerenderAll(); show('🧩 途中で時間割が変わったので、結果は反映しませんでした'); return null; }
       for (const c of r.changes) state.placements[c.id] = null;
       for (const c of r.changes) if (c.to) state.placements[c.id] = { day: c.to.day, period: c.to.period, locked: false };
       invalidateIndex();
@@ -243,5 +253,5 @@
       const msg = `🧩 在庫 ${r.startU + r.ejected0.length} → ${r.bestU}${r.ejected0.length ? `（違反していた ${r.ejected0.length} コマを一度在庫へ）` : ''}・違反 ${v1}${r.stopped ? '・途中で止めました' : ''}`;
       show(msg); flash(msg, 5000);
       return { ...r, viol: v1 };
-    } finally { _improveRunning = null; }
+    } finally { _improveRunning = null; _setBusy(false); }
   }

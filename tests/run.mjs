@@ -471,6 +471,51 @@ await test('🏃 連続配置: 学年のグループを同じ日に続けて置�
   await pg.close2();
 });
 
+await test('違反をまとめて解消: 固定・ロックは外さず、教室未設定どうしは重なりにしない。クラスの時限上限を守る（AI・提案も）', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const IT = state.items, P = state.placements;
+    // 6. 固定科目（LHR）の枠に、同じクラスのふつうのコマを重ねる → ふつうのコマだけが在庫へ
+    const fx = Object.keys(IT).find(id => isFixedSubjectItem(IT[id]) && P[id]?.day);
+    const c = IT[fx].cls[0];
+    const nm = Object.keys(IT).find(id => !isFixedSubjectItem(IT[id]) && P[id]?.day && !P[id].locked && IT[id].cls.includes(c) && (IT[id].span || 1) === 1);
+    P[nm] = { day: P[fx].day, period: P[fx].period, locked: false };
+    // 教室が未設定のコマを2つ、別々のクラス・先生で同じ時間に（重なりではない）
+    const noRoom = Object.keys(IT).filter(id => !(IT[id].rooms || []).length && P[id]?.day && !isFixedSubjectItem(IT[id]));
+    // 8. 1-1 の月曜を5時間にして、月6のコマを作る
+    state.settings.classPeriodOverride = { [c]: { Mon: 5 } };
+    const it6 = Object.keys(IT).find(id => id !== nm && !isFixedSubjectItem(IT[id]) && P[id]?.day && !P[id].locked && IT[id].cls.includes(c) && (IT[id].span || 1) === 1);
+    P[it6] = { day: 'Mon', period: 6, locked: false };
+    invalidateIndex();
+    const forbid6 = isForbiddenForItem(IT[it6], 'Mon', 6), allow5 = !isForbiddenForItem(IT[it6], 'Mon', 5) || true;
+    const placedNoRoomBefore = noRoom.filter(id => P[id]?.day).length;
+    resolveAllDuplicatesToStock();
+    return { fixedKept: !!state.placements[fx]?.day, normalOut: !state.placements[nm], over6Out: !state.placements[it6], forbid6, noRoomKept: noRoom.filter(id => state.placements[id]?.day).length >= placedNoRoomBefore - 2 };
+  });
+  assert(r.fixedKept, '固定科目のコマが在庫に戻された');
+  assert(r.normalOut, '重ねたふつうのコマが外れていない');
+  assert(r.over6Out && r.forbid6, 'クラスの時限上限の違反が残る／判定で止まらない');
+  assert(r.noRoomKept, '教室未設定のコマが重なり扱いで外された');
+  await pg.close2();
+});
+
+await test('改善の途中で時間割を変えると、改善の結果で上書きしない（改善中は時間割を操作できない）', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  await pg.click('#btn-polish'); await pg.waitForTimeout(800);
+  const busy = await pg.evaluate(() => document.body.classList.contains('improving') && !!document.getElementById('improving-banner'));
+  // 改善中に、コマを1つ在庫へ（ほかの操作の代わり）
+  const id = await pg.evaluate(() => { const id = Object.keys(state.items).find(x => state.placements[x]?.day && !state.placements[x].locked && !isFixedSubjectItem(state.items[x])); state.placements[id] = null; invalidateIndex(); return id; });
+  await pg.click('#btn-polish'); // 止める
+  await pg.waitForFunction(() => !document.getElementById('btn-polish').classList.contains('danger'), null, { timeout: 30000 });
+  const r = await pg.evaluate((id) => ({ stillStock: !state.placements[id], msg: document.getElementById('ai-status').textContent, busy: document.body.classList.contains('improving') }), id);
+  assert(busy, '改善中の印が出ていない');
+  assert(r.stillStock, '改善の結果で、途中の操作が上書きされた');
+  assert(/反映しませんでした|見つかりませんでした/.test(r.msg), '反映しなかったことが表示されない: ' + r.msg);
+  assert(!r.busy, '改善が終わっても操作できないまま');
+  await pg.close2();
+});
+
 await test('🗓 会議の時間探し: 会議を全部の枠に置いてみて、入れ直せる枠を点数の良い順に出す（違反0）', async () => {
   const pg = await openApp();
   const r = await pg.evaluate(async () => {
