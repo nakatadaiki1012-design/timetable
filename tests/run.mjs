@@ -269,6 +269,10 @@ await test('在庫のコマを入れる提案（押し出し連鎖）: 全部戻
   const id = await pg.evaluate(() => { const ids = Object.keys(state.items).filter(x => state.placements[x] && state.placements[x].day && !state.placements[x].locked); const id = ids[5]; state.placements[id] = null; invalidateIndex(); rerenderAll(); return id; });
   await pg.evaluate((id) => { openPropSuggestions._chainCount = 0; openPropSuggestions(id); }, id);
   await pg.waitForFunction(() => openPropSuggestions._chainCount > 0, null, { timeout: 10000 });
+  // 配置済みのコマでも、押し出し連鎖の案が出る（何も変わらない案は含まない）
+  const placedId = await pg.evaluate(() => { const ids = Object.keys(state.items).filter(x => state.placements[x] && state.placements[x].day && !state.placements[x].locked); return ids[12]; });
+  await pg.evaluate((id) => { openPropSuggestions._chainCount = 0; openPropSuggestions(id); }, placedId);
+  await pg.waitForFunction(() => openPropSuggestions._chainCount > 0, null, { timeout: 10000 });
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });
