@@ -72,7 +72,7 @@
       return { ok: true, W, fixedSlots: state.settings.fixedSlots, bumped: bumped.size, deep: r };
     } finally { state.settings.fixedSlots = fsSaved; invalidateIndex(); }
   }
-  function openWhatIf() {
+  function openWhatIf(preKey = null) {
     const T = whatIfTargets();
     const jp = (x) => DAYJP[x.slice(0, 3)] + x.slice(3);
     showModalHTML('🔀 もしも（条件を変えて組み直す）', `<div class="ps-wrap">
@@ -81,6 +81,7 @@
       <div class="bp-row"><label>どの時間へ <input id="wi-slots" placeholder="例: 火5、火6" style="width:12em"></label><label>組み直す時間 <select id="wi-min"><option value="0.5">30秒</option><option value="1">1分</option><option value="3" selected>3分</option><option value="5">5分</option></select><span class="muted small">（今の版も同じ時間だけ改善して比べるので、2倍かかります）</span><select hidden></select></label><button id="wi-run" class="btn primary" type="button">組み直して比べる</button></div>
       <div id="wi-msg" class="small"></div><div id="wi-out"></div></div>`, null, '閉じる', null, () => {
       const sel = document.getElementById('wi-target'); const inp = document.getElementById('wi-slots'); const msg = document.getElementById('wi-msg'); const out = document.getElementById('wi-out');
+      if (preKey) { const i = T.findIndex(t => t.key === preKey); if (i >= 0) sel.value = String(i); }
       const fill = () => { const t = T[+sel.value]; if (t) inp.value = t.slots.map(jp).join('、'); }; sel.onchange = fill; fill();
       document.getElementById('wi-run').onclick = async () => {
         if (improveIsRunning()) { improveStop(); return; }

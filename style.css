@@ -7475,3 +7475,6 @@ body.improving #grid, body.improving .stock, body.improving #stock-list { pointe
 .cmp-table td.cmp-good { background: #dcfce7; color: #166534; font-weight: 700; }
 .cmp-table td.cmp-bad { background: #fee2e2; color: #991b1b; font-weight: 700; }
 .cmp-table tr.cmp-total td { border-top: 2px solid #334155; font-weight: 800; }
+
+.ps-cause { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 10px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
+.ps-cause button { align-self: flex-start; margin-top: 4px; }
