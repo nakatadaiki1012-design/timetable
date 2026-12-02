@@ -440,6 +440,37 @@ await test('🧩 残りを詰める: 在庫に戻して空きを埋められた�
   await pg.close2();
 });
 
+await test('🏃 連続配置: 学年のグループを同じ日に続けて置き、日ごとに順番を逆にする（違反0・ロック）。無理な時は理由', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    // 作り始め: 固定コマ（体育以外）だけが置いてある状態
+    for (const id in state.items) { const it = state.items[id]; if (!(isFixedSubjectItem(it) && !/体育/.test(it.subj))) state.placements[id] = null; } invalidateIndex();
+    const gs = detectBlockGroups(); const g1 = gs.find(g => g.ok);
+    const res = await placeBlockGroups([g1], { budgetMs: 4000 });
+    if (!res.ok) return { err: res.reason };
+    for (const m of res.moves) if (m.day) state.placements[m.id] = { day: m.day, period: m.period, locked: res.groupIds.includes(m.id) }; invalidateIndex();
+    // 曜日ごとの並び
+    const byDay = {}; g1.members.forEach((mb, i) => mb.ids.forEach(id => { const q = state.placements[id]; (byDay[q.day] ||= []).push([q.period, i]); }));
+    const seqs = Object.values(byDay).map(a => a.sort((x, y) => x[0] - y[0]));
+    const consecutive = seqs.every(a => a.every((x, i) => i === 0 || x[0] === a[i - 1][0] + 1));
+    const orders = seqs.map(a => a.map(x => x[1]).join(''));
+    let v = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) v += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; }
+    const locked = g1.members.every(mb => mb.ids.every(id => state.placements[id].locked));
+    // 3学年とも同じ体育館だと、続けた時限の枠が足りない → 理由が出る
+    for (const id of res.groupIds) state.placements[id] = null; invalidateIndex();
+    const all = await placeBlockGroups(gs.filter(g => g.ok), { budgetMs: 1500 });
+    return { k: g1.members.length, days: seqs.length, consecutive, orders, v, locked, allOk: all.ok, reason: all.reason || '' };
+  });
+  assert(!r.err, r.err);
+  assert(r.consecutive && r.days >= 2, '続けた時限になっていない: ' + JSON.stringify(r));
+  assert(r.orders[0] === [...r.orders[1]].reverse().join(''), '日ごとに順番が逆になっていない: ' + JSON.stringify(r.orders));
+  assert(r.v === 0 && r.locked, '違反がある／ロックされていない');
+  assert(!r.allOk && /見つかりません|入れ直せません/.test(r.reason), '無理な時に理由が出ない: ' + r.reason);
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);
