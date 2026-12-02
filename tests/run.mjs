@@ -9,6 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from 'playwright-core';
+import { runBench } from './bench-lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIX = path.join(ROOT, 'tests', 'fixtures');
@@ -230,6 +231,44 @@ await test('.ide 書き出し: 何も動かさなければ元のファイルと1
   assert(r.moved >= 3 && r.swapped, `試しに動かせたコマが少ない: ${r.moved} 入替 ${r.swapped}`);
   assert(r.changedFromOrig && r.placeOk, '書き出したファイルを読み直すと、配置が今の画面と一致しない');
   assert(r.tea && r.subj && r.room && r.set, '書き出したファイルで設定が変わった: ' + JSON.stringify(r));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
+await test('提案の土台: 置ける・ぶつかるの判定と点数が、今までの判定（validatePlacement・ルールの点数）と一致する', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const E = createSugEngine(); const ids = Object.keys(state.items);
+    let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    let mism = 0; const ex = [];
+    for (let i = 0; i < 1500; i++) {
+      const id = ids[Math.floor(rnd() * ids.length)]; const s = Math.floor(rnd() * E.S);
+      const cf = E.conflicts(id, s); const mine = !!(E.staticSlots(id)[s] && cf && cf.size === 0);
+      const theirs = !(validatePlacement(id, E.slotDay[s], E.slotP[s], 'safe', null).blocks || []).length;
+      if (mine !== theirs) { mism++; if (ex.length < 3) ex.push([id, E.slotDay[s], E.slotP[s], mine]); }
+    }
+    const c0 = E.cost(), r0 = ruleScore(); let dmax = 0; const m0 = E.mark();
+    for (let i = 0; i < 150; i++) { const id = ids[Math.floor(rnd() * ids.length)]; if (E.locked[id]) continue; const s = Math.floor(rnd() * E.S); if (!E.staticSlots(id)[s]) continue; E.move(id, s);
+      const P = {}; for (const x of ids) P[x] = E.toPlacement(E.pos[x]); dmax = Math.max(dmax, Math.abs(E.cost() - ruleScore(P))); }
+    E.undoTo(m0);
+    return { mism, ex, c0, r0, dmax, back: Math.abs(E.cost() - c0) };
+  });
+  assert(r.mism === 0, '置ける・ぶつかるの判定が食い違う: ' + JSON.stringify(r.ex));
+  assert(Math.abs(r.c0 - r.r0) < 1 && r.dmax < 1 && r.back < 1e-6, '点数が食い違う: ' + JSON.stringify(r));
+  await pg.close2();
+});
+
+await test('在庫のコマを入れる提案（押し出し連鎖）: 全部戻せて違反0、今の提案以上に戻せる、1回3秒以内', async () => {
+  const pg = await openApp();
+  const rows = await runBench(pg, { ks: [3], trials: 2, shuffle: 40, budgetMs: 2500 });
+  const cur = rows.find(x => x.方法 === '今の提案'), nw = rows.find(x => x.方法 === '新しい提案');
+  assert(nw.違反 === 0, '新しい提案で違反が出た');
+  assert(nw.割合 >= cur.割合, `今の提案より戻せない: ${nw.割合}% < ${cur.割合}%`);
+  assert(nw['1回の時間ms'] < 3000, '1回の提案が3秒を超えた: ' + nw['1回の時間ms']);
+  // 画面: 在庫のコマで提案を開くと、押し出し連鎖の案が出る
+  const id = await pg.evaluate(() => { const ids = Object.keys(state.items).filter(x => state.placements[x] && state.placements[x].day && !state.placements[x].locked); const id = ids[5]; state.placements[id] = null; invalidateIndex(); rerenderAll(); return id; });
+  await pg.evaluate((id) => { openPropSuggestions._chainCount = 0; openPropSuggestions(id); }, id);
+  await pg.waitForFunction(() => openPropSuggestions._chainCount > 0, null, { timeout: 10000 });
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });
