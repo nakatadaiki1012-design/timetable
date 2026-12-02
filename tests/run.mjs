@@ -302,6 +302,35 @@ await test('🧹 改善ボタン: ルールの点数が上がらず、違反0・
   await pg.close2();
 });
 
+await test('提案: 何も変わらない案（同じ授業どうしの入れ替え・元の枠に戻すだけ）を出さない', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(async () => {
+    const IT = state.items; const ids = Object.keys(IT).filter(id => state.placements[id]?.day && !state.placements[id].locked && (IT[id].span || 1) === 1);
+    // 判定そのもの: 同じ授業・クラス・先生の2コマの入れ替えと、元の枠へ戻すだけは「変わらない」
+    const by = {}; for (const id of ids) (by[[IT[id].subjKey, IT[id].cls.join(), IT[id].teas.join()].join('|')] ||= []).push(id);
+    const pair = Object.values(by).find(a => a.length >= 2);
+    const [x, y] = pair; const px = state.placements[x], py = state.placements[y];
+    const swapSame = sugIsNoChange([{ id: x, day: py.day, period: py.period }, { id: y, day: px.day, period: px.period }], x, null);
+    const other = ids.find(id => IT[id].subjKey !== IT[x].subjKey && IT[id].cls.join() === IT[x].cls.join());
+    const po = state.placements[other];
+    const swapDiff = sugIsNoChange([{ id: x, day: po.day, period: po.period }, { id: other, day: px.day, period: px.period }], x, null);
+    // 提案: 配置済みのコマ 8つ、在庫に戻したコマ 8つ
+    let noopTop = 0, noopAny = 0, n = 0;
+    for (const id of ids.slice(0, 16)) {
+      const snap = JSON.parse(JSON.stringify(state.placements)); const origin = { ...state.placements[id] };
+      buildIndex();
+      if (n >= 8) { state.placements[id] = null; invalidateIndex(); }
+      const sugs = await chainSuggestions(id, { budgetMs: 600 });
+      for (let i = 0; i < sugs.length; i++) { const s = sugs[i]; if (s.isBackToOrigin) { if (i !== sugs.length - 1) noopTop += 100; continue; } if (sugIsNoChange(s.moves, id, origin)) { noopAny++; if (i === 0) noopTop++; } }
+      state.placements = snap; invalidateIndex(); n++;
+    }
+    return { swapSame, swapDiff, noopTop, noopAny };
+  });
+  assert(r.swapSame === true && r.swapDiff === false, '判定が違う: ' + JSON.stringify(r));
+  assert(r.noopAny === 0 && r.noopTop === 0, '何も変わらない案が出た: ' + JSON.stringify(r));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);
