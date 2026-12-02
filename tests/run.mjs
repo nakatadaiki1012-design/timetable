@@ -516,6 +516,27 @@ await test('改善の途中で時間割を変えると、改善の結果で上�
   await pg.close2();
 });
 
+await test('🗓 会議の時間探し: 会議を全部の枠に置いてみて、入れ直せる枠を点数の良い順に出す（違反0）', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(async () => {
+    // テストデータに会議は無いので、先生3人の会議を1つ作る（確かめ終わったら消す）
+    const IT = state.items; const teas = [...new Set(Object.values(IT).flatMap(it => it.teas))].slice(0, 3);
+    const id = '__meet'; IT[id] = { id, subj: 'テスト会議', subjKey: 'テスト会議', cls: ['職員'], teas, rooms: [], span: 1 }; state.placements[id] = null; invalidateIndex();
+    const meets = listMeetingItems();
+    const x = await searchMeetingSlots(id, { budgetMs: 6000 });
+    const viol = () => { let n = 0; for (const k in state.placements) { const q = state.placements[k]; if (q && q.day) n += (validatePlacement(k, q.day, q.period, 'safe', null).blocks || []).length; } return n; };
+    let v = 0, sorted = true;
+    for (let i = 1; i < x.list.length; i++) if (x.list[i].delta < x.list[i - 1].delta) sorted = false;
+    if (x.list[0]) { const keep = JSON.parse(JSON.stringify(state.placements)); for (const m of x.list[0].moves) state.placements[m.id] = null; for (const m of x.list[0].moves) state.placements[m.id] = { day: m.day, period: m.period }; invalidateIndex(); v = viol(); state.placements = keep; invalidateIndex(); }
+    delete IT[id]; delete state.placements[id]; invalidateIndex();
+    return { found: meets.includes(id), n: x.list.length, tried: x.tried, v, sorted, hasMeeting: x.list[0] ? x.list[0].moves.some(m => m.id === id) : false };
+  });
+  assert(r.found, '会議として見つからない');
+  assert(r.n > 0 && r.hasMeeting, '置ける枠が出ない: ' + JSON.stringify(r));
+  assert(r.v === 0 && r.sorted, '違反がある／点数の順でない: ' + JSON.stringify(r));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);
