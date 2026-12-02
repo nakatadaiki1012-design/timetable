@@ -273,6 +273,35 @@ await test('在庫のコマを入れる提案（押し出し連鎖）: 全部戻
   await pg.close2();
 });
 
+await test('🧹 改善ボタン: ルールの点数が上がらず、違反0・配置数そのまま・動かさない科目は動かない、途中で止められる', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const st = () => pg.evaluate(() => { let v = 0, n = 0; for (const id in state.items) { const q = state.placements[id]; if (q && q.day) { n++; v += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } }
+    const fx = Object.keys(state.items).filter(id => isFixedSubjectItem(state.items[id])).map(id => id + ':' + (state.placements[id]?.day || '') + (state.placements[id]?.period || '')).join(',');
+    const r = ruleScore(state.placements, true); return { total: r.total, sd: r.rules.sd.count, f6: r.rules.f6.count, v, n, fx, nfx: fx.split(',').length }; });
+  const a = await st();
+  assert(a.nfx > 5, '動かさない科目のコマが見つからない（テストデータの確認）');
+  await pg.click('#btn-polish'); await pg.waitForTimeout(4000);
+  await pg.click('#btn-polish'); // もう一度押すと止まる
+  await pg.waitForFunction(() => !document.getElementById('btn-polish').classList.contains('danger'), null, { timeout: 20000 });
+  const b = await st();
+  assert(b.total <= a.total, `ルールの点数が上がった ${a.total}→${b.total}`);
+  assert(b.total < a.total, `改善されなかった ${a.total}→${b.total}`);
+  assert(b.v === 0 && a.v === 0, `違反がある ${a.v}→${b.v}`);
+  assert(b.n === a.n, `配置数が変わった ${a.n}→${b.n}`);
+  assert(b.fx === a.fx, '動かさない科目のコマが動いた');
+  assert(b.sd <= a.sd && b.f6 <= a.f6, `同日2回・6コマの日が増えた ${JSON.stringify([a.sd, b.sd, a.f6, b.f6])}`);
+  assert(/途中で止めました/.test(await pg.textContent('#ai-status')), '止めたことが表示されない');
+  // 1回の「元に戻す」で戻る
+  await pg.evaluate(() => document.getElementById('btn-undo')?.click()); await pg.waitForTimeout(300);
+  // 学校設定: 動かさない科目を変えられる
+  await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(300);
+  await pg.fill('#fixed-subjects', 'LHR、体育'); await pg.dispatchEvent('#fixed-subjects', 'change');
+  assert(await pg.evaluate(() => JSON.stringify(state.settings.fixedSubjects)) === JSON.stringify(['LHR', '体育']), '動かさない科目が保存されない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);

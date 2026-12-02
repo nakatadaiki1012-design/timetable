@@ -2420,7 +2420,9 @@
   }
 
   // 時間の許す限り直す（非同期・画面を固めない）。戻り値は前後の件数
-  async function polishTeacherRunsAndSpread(opts = {}) {
+  // ルールの点数で判断する改善に置き換えた（以前は 4連続・3連続・1時間目・午後だけを見ていて、同日2回・6コマの日などを増やしていた）
+  async function polishTeacherRunsAndSpread(opts = {}) { return improveByRulesUI(opts); }
+  async function polishTeacherRunsAndSpreadOld(opts = {}) {
     const budgetMs = opts.budgetMs || 15000;
     const statusEl = document.getElementById('ai-status');
     const start = Date.now(); const end = start + budgetMs;

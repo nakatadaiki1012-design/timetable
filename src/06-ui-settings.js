@@ -281,6 +281,15 @@
       markDirty('ruleWeight');
       setTimeout(renderRuleScoreTable, 0); // 入力欄が操作中のまま作り直すと、ブラウザがエラーを出すので少し後で
     }));
+    const fx = document.getElementById('fixed-subjects');
+    if (fx) {
+      if (document.activeElement !== fx) fx.value = fixedSubjectList().join('、');
+      if (!fx._bound) { fx._bound = true; fx.addEventListener('change', () => {
+        pushHistory('fixedSubjects');
+        state.settings.fixedSubjects = fx.value.split(/[、,，\s]+/).map(x => x.trim()).filter(Boolean);
+        markDirty('fixedSubjects'); flash('改善で動かさない科目を保存しました');
+      }); }
+    }
     const def = document.getElementById('btn-rule-default');
     if (def && !def._bound) { def._bound = true; def.addEventListener('click', () => { pushHistory('ruleWeight'); state.settings.ruleWeights = {}; markDirty('ruleWeight'); renderRuleScoreTable(); flash('ルールの点数を初期値に戻しました'); }); }
   }
