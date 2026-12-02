@@ -160,3 +160,88 @@
       return { before, after, changed: r.changes.length };
     } finally { _improveRunning = null; }
   }
+
+  /* =======================
+     玉突きで残りを詰める（在庫のコマを、ほかのコマを押し出しながら全部置く）
+     1. 違反している配置（ロック以外）を在庫に戻す
+     2. 在庫のコマを、置ける枠の少ない順に、押し出し連鎖の探索で置く（全員が収まる案）
+     3. 見つからなければ「ぶつかるコマが少なく、点数の悪化が小さい枠」に置き、ぶつかったコマを在庫に戻す（玉突き）。
+        直前に外したコマをすぐ同じ所へ戻さない（タブー）
+     4. 在庫が一番少なかった状態（同じなら点数が良い方）を採用する
+     違反はどの段階でも作らない。ロック・改善で動かさない科目のコマは動かさない
+  ======================= */
+  async function ejectFill(opts = {}) {
+    const budget = opts.budgetMs ?? 20000; const stop = opts.shouldStop || (() => false); const onProgress = opts.onProgress || (() => { });
+    const t0 = performance.now(); let lastYield = t0;
+    // 1. 違反している配置を在庫へ（判定は今までの validatePlacement）
+    const P0 = state.placements; const ejected0 = [];
+    for (let pass = 0; pass < 3; pass++) {
+      let any = false;
+      for (const id in state.items) { const q = P0[id]; if (!q || !q.day || q.locked || isFixedSubjectItem(state.items[id])) continue; if ((validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length) { ejected0.push(id); P0[id] = null; invalidateIndex(); any = true; } }
+      if (!any) break;
+    }
+    const E = createSugEngine();
+    for (const id of E.ids) if (isFixedSubjectItem(state.items[id])) E.locked[id] = true;
+    const unplaced = () => E.ids.filter(id => E.pos[id] < 0 && E.staticSlots(id).count > 0);
+    const startU = unplaced().length;
+    const snap = () => { const o = {}; for (const id of E.ids) o[id] = E.pos[id]; return o; };
+    let bestU = startU, bestC = E.cost(), bestPos = snap();
+    const tabu = {}, fails = {}; let iter = 0, chainOk = 0, kicks = 0;
+    while (performance.now() - t0 < budget && !stop()) {
+      const U = unplaced(); if (!U.length) break;
+      iter++;
+      // 選ぶコマ: 何度も失敗しているコマ（どうしても入らないコマ）は選ばれにくくする。置ける枠の少ないコマを少し優先
+      let tot = 0; const w = U.map(x => { const v = 1 / Math.pow(1 + (fails[x] || 0), 2) / (1 + E.staticSlots(x).count / 31); tot += v; return v; });
+      let r = Math.random() * tot, u = U[U.length - 1]; for (let i = 0; i < U.length; i++) { r -= w[i]; if (r <= 0) { u = U[i]; break; } }
+      const res = await sugChainSearch(u, { engine: E, budgetMs: opts.chainMs ?? 80, beam: opts.beam ?? 30, maxDepth: 8, maxConflicts: 3, maxResults: 1 });
+      if (res.length) {
+        for (const m of res[0].moves) E.move(m.id, -1);
+        for (const m of res[0].moves) E.move(m.id, E.slotOf[m.day + '|' + m.period]);
+        chainOk++;
+      } else {
+        fails[u] = (fails[u] || 0) + 1;
+        // 玉突き: ぶつかるコマが少なく、点数の悪化が小さい枠へ置き、ぶつかったコマを在庫へ
+        const st = E.staticSlots(u); const base = E.cost(); let best = null;
+        for (let s = 0; s < E.S; s++) {
+          if (!st[s] || (tabu[u + '@' + s] || 0) > iter) continue;
+          const cf = E.conflicts(u, s); if (!cf) continue;
+          let bad = false; for (const o of cf) if (E.locked[o]) { bad = true; break; } if (bad) continue;
+          const m = E.mark(); for (const o of cf) E.move(o, -1); E.move(u, s); const dc = E.cost() - base; E.undoTo(m);
+          let c = cf.size * 10 + Math.random() * 3 + Math.max(-5, Math.min(20, dc / 25)); for (const o of cf) if ((tabu['x' + o] || 0) > iter) c += 5;
+          if (!best || c < best.c) best = { s, cf, c };
+        }
+        if (!best) continue;
+        for (const o of best.cf) { tabu[o + '@' + E.pos[o]] = iter + 15; tabu['x' + o] = iter + 5; E.move(o, -1); }
+        E.move(u, best.s); kicks++;
+      }
+      const n = unplaced().length, c = E.cost();
+      if (n < bestU || (n === bestU && c < bestC)) { bestU = n; bestC = c; bestPos = snap(); }
+      if (performance.now() - lastYield > 40) { onProgress({ frac: (performance.now() - t0) / budget, startU, bestU, iter }); await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); }
+    }
+    const changes = [];
+    if (bestU < startU) for (const id of E.ids) { const q = state.placements[id]; const to = E.toPlacement(bestPos[id]); const same = (!to && !(q && q.day)) || (to && q && q.day === to.day && q.period === to.period); if (!same) changes.push({ id, to }); }
+    return { ejected0, startU, bestU, changes, iter, chainOk, kicks, ms: Math.round(performance.now() - t0), stopped: stop() };
+  }
+  async function ejectFillUI(opts = {}) {
+    if (_improveRunning) return null;
+    const run = _improveRunning = { stop: false };
+    const statusEl = document.getElementById('ai-status'); const pb = document.getElementById('ai-progress-bar');
+    const show = (t) => { if (statusEl) statusEl.textContent = t; };
+    const viol = () => { let n = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) n += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } return n; };
+    const backupAll = JSON.parse(JSON.stringify(state.placements));
+    try {
+      pushHistory('ejectFill');
+      const v0 = viol();
+      const r = await ejectFill({ ...opts, shouldStop: () => run.stop, onProgress: (p) => { if (pb) pb.style.width = Math.round(p.frac * 100) + '%'; show(`🧩 残りを詰めています… 在庫 ${p.startU} → ${p.bestU}（止めるにはもう一度押す）`); } });
+      if (pb) pb.style.width = '0%';
+      for (const c of r.changes) state.placements[c.id] = null;
+      for (const c of r.changes) if (c.to) state.placements[c.id] = { day: c.to.day, period: c.to.period, locked: false };
+      invalidateIndex();
+      const v1 = viol();
+      if (v1 > Math.max(0, v0)) { state.placements = backupAll; invalidateIndex(); rerenderAll(); show('🧩 確かめたところ違反が出たので取り消しました'); flash('取り消しました（確認で違反）'); return null; }
+      markDirty('ejectFill'); rerenderAll(); broadcastState();
+      const msg = `🧩 在庫 ${r.startU + r.ejected0.length} → ${r.bestU}${r.ejected0.length ? `（違反していた ${r.ejected0.length} コマを一度在庫へ）` : ''}・違反 ${v1}${r.stopped ? '・途中で止めました' : ''}`;
+      show(msg); flash(msg, 5000);
+      return { ...r, viol: v1 };
+    } finally { _improveRunning = null; }
+  }
