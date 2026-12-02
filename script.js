@@ -692,6 +692,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       lunchAfter: 4,
       events: [],               // 行事（学年集会・講演会など）[{id,name,day,periods,target,classes}]
       ruleWeights: {},          // ルールの点数の重み（空なら初期値）{hp:500, sd:300, ...}
+      fixedSlots: null,         // 固定の時間 {"科目|クラス": ['Mon4', ...]}（null なら未設定）
       roomConflict: true,
       teaDefaultMaxDaily: null,
       teaDefaultMaxConsec: 4
@@ -2566,6 +2567,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           if (parsed.roomCfg) state.roomCfg = parsed.roomCfg;
           // per-class 時限数（早帰り等で授業の無い余分なコマをグレー表示）
           state.settings.classPeriodOverride = parsed.classPeriodOverride || {};
+          try { const fm = rebuildFixedSlots(); if (Object.keys(fm).length) setTimeout(() => flash(`固定の時間を、今の位置から ${Object.keys(fm).length} 件設定しました（学校設定で確認・修正できます）`, 4000), 600); } catch (e) { }
           sanitizeState('イデア読込');
           invalidateIndex();
           markDirty('ideaImport');
@@ -2639,13 +2641,15 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       // 既存settingsに上書き（不完全なキーで壊れないよう）
       Object.assign(state.settings, data.settings);
       if (!Array.isArray(data.settings.events)) state.settings.events = []; // 行事は読み込んだファイルのものだけにする
-      if (!data.settings.ideSource) state.settings.ideSource = null; // 元の .ide の控えも、読み込んだファイルのものだけ
+      if (!data.settings.ideSource) state.settings.ideSource = null;
+      if (!data.settings.fixedSlots) state.settings.fixedSlots = null; // 無ければ、下で今の位置から作る // 元の .ide の控えも、読み込んだファイルのものだけ
     }
     if (data.placements && typeof data.placements === 'object') state.placements = data.placements;
     if (data.items && typeof data.items === 'object') state.items = normalizeItems(data.items);
     if (opts.lockAll) { for (const id in state.placements) { const p = state.placements[id]; if (p && p.day) p.locked = true; } }
     if (Array.isArray(data.snapshots)) state.snapshots = data.snapshots;
     sanitizeState(opts.reason === 'cloudOpen' ? 'クラウドから開く' : 'プロジェクト読込');
+    try { if (!state.settings.fixedSlots) rebuildFixedSlots(); } catch (e) { }
     invalidateIndex();
     markDirty(opts.reason || 'projectImport');
     try { markRawBaseline(); } catch (e) { } // 読み込んだ内容を基準にする（読込そのものを「変更」と取り違えない）
@@ -3319,7 +3323,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return null;
   }
   // AI配置・提案・改善が共通で使う「置けない時間」。クラスの時限数（classPeriodOverride）もここで守る
-  function isForbiddenForItem(it, day, p) { return p > maxPeriodForItem(it, day) || isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p); }
+  function isForbiddenForItem(it, day, p) { return p > maxPeriodForItem(it, day) || isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p) || isOutsideFixedSlot(it, day, p); }
   function isUnavailableForTeacher(tea, day, period) {
     const tcfg = state.teacherCfg[tea] || {};
     // v43: allowedMode — only listed slots are allowed; everything else is unavailable
@@ -3348,6 +3352,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     // fixed forbid
     for (let dp = 0; dp < it.span; dp++) {
       if (isForbiddenForSubject(it.subjKey, day, period + dp)) blocks.push(jisenRule(it.subjKey) ? `自選は${(jisenRule(it.subjKey).day && DAYJP[jisenRule(it.subjKey).day]) || '指定の曜日'}の最後のコマにしか置けません` : `固定禁則: ${DAYJP[day]}${period + dp}`);
+    }
+    for (let dp = 0; dp < it.span; dp++) {
+      if (isOutsideFixedSlot(it, day, period + dp)) { const a = fixedSlotsOf(it); blocks.push(`固定の時間以外: ${it.subj}は ${a.map(x => DAYJP[x.slice(0, 3)] + x.slice(3)).join('・')} に置きます`); break; }
     }
     for (let dp = 0; dp < it.span; dp++) {
       const eb = eventBlocking(it, day, period + dp);
@@ -4908,6 +4915,37 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     renderRuleScoreTable();
   }
 
+  // 固定の時間の表: 科目ごとに、クラスと時間をまとめて見せ、時間を書き換えられる
+  const _jpSlot = (x) => DAYJP[x.slice(0, 3)] + x.slice(3);
+  function _parseSlots(text) {
+    const J2E = { '月': 'Mon', '火': 'Tue', '水': 'Wed', '木': 'Thu', '金': 'Fri', '土': 'Sat' };
+    return String(text || '').normalize('NFKC').split(/[、,\s]+/).map(t => { const m = /^([月火水木金土])(\d{1,2})$/.exec(t.trim()); return m ? J2E[m[1]] + Number(m[2]) : null; }).filter(Boolean);
+  }
+  function renderFixedSlotsTable() {
+    const box = document.getElementById('fixed-slots-table'); if (!box) return;
+    const m = state.settings.fixedSlots || {};
+    const bySubj = {};
+    for (const k of Object.keys(m)) { const [subj, cls] = k.split('|'); (bySubj[subj] ||= []).push({ k, cls, slots: m[k] }); }
+    const subs = Object.keys(bySubj).sort((a, b) => a.localeCompare(b, 'ja'));
+    box.innerHTML = subs.length ? `<table class="rule-table"><thead><tr><th>科目</th><th>クラス</th><th>固定の時間</th></tr></thead><tbody>${subs.map(sj => {
+      const rows = bySubj[sj]; const kinds = [...new Set(rows.map(r => r.slots.slice().sort().join(',')))];
+      const same = kinds.length === 1;
+      const txt = same ? rows[0].slots.map(_jpSlot).join('、') : '';
+      return `<tr><td><div class="rule-name">${escapeHtml(sj)}</div></td><td class="rule-note">${rows.length}クラス${same ? '' : '（クラスごとに違う）'}</td>
+        <td>${same ? `<input type="text" data-fs-subj="${escapeAttr(sj)}" value="${escapeAttr(txt)}" style="width:140px">` : rows.map(r => `<div class="rule-note">${escapeHtml(r.cls)}：${r.slots.map(_jpSlot).join('、')}</div>`).join('')}</td></tr>`;
+    }).join('')}</tbody></table>` : '<div class="muted small">まだありません（「今の位置から作り直す」で作れます）</div>';
+    box.querySelectorAll('input[data-fs-subj]').forEach(el => el.addEventListener('change', () => {
+      const sj = el.dataset.fsSubj; const slots = _parseSlots(el.value);
+      if (el.value.trim() && !slots.length) { flash('「月4、木4」のように書いてください'); return; }
+      pushHistory('fixedSlots');
+      const nm = { ...(state.settings.fixedSlots || {}) };
+      for (const k of Object.keys(nm)) if (k.split('|')[0] === sj) { if (slots.length) nm[k] = slots; else delete nm[k]; }
+      state.settings.fixedSlots = nm; invalidateIndex(); markDirty('fixedSlots'); flash(`${sj} の固定の時間を ${slots.length ? slots.map(_jpSlot).join('・') : 'なし'} にしました`);
+      setTimeout(renderFixedSlotsTable, 0);
+    }));
+    const rb = document.getElementById('btn-fixed-slots-rebuild');
+    if (rb && !rb._bound) { rb._bound = true; rb.addEventListener('click', () => { pushHistory('fixedSlots'); const fm = rebuildFixedSlots(); markDirty('fixedSlots'); renderFixedSlotsTable(); flash(`固定の時間を、今の位置から ${Object.keys(fm).length} 件作りました`); }); }
+  }
   // ルールの点数: 重みの入力欄と、今の時間割での件数・点数
   function renderRuleScoreTable() {
     const box = document.getElementById('rule-score-table'); if (!box) return;
@@ -4938,6 +4976,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         markDirty('fixedSubjects'); flash('改善で動かさない科目を保存しました');
       }); }
     }
+    renderFixedSlotsTable();
     const def = document.getElementById('btn-rule-default');
     if (def && !def._bound) { def._bound = true; def.addEventListener('click', () => { pushHistory('ruleWeight'); state.settings.ruleWeights = {}; markDirty('ruleWeight'); renderRuleScoreTable(); flash('ルールの点数を初期値に戻しました'); }); }
   }
@@ -7311,8 +7350,15 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const budget = opts.budgetMs ?? 10000; const stop = opts.shouldStop || (() => false); const onProgress = opts.onProgress || (() => { });
     const LUNCH = Number(state.settings.lunchAfter || 0);
     const t0 = performance.now(); let lastYield = t0;
-    const E = createSugEngine();
     const all = groups.flatMap(g => g.members.flatMap(m => m.ids));
+    // 連続配置はグループの時間を決め直す機能なので、探している間はグループの「固定の時間」を外す（終わったら戻す）
+    const fsSaved = state.settings.fixedSlots;
+    if (fsSaved) { const keys = new Set(all.map(id => (state.items[id].subj || '') + '|' + (state.items[id].cls || []).join(','))); const nm = {}; for (const k of Object.keys(fsSaved)) if (!keys.has(k)) nm[k] = fsSaved[k]; state.settings.fixedSlots = nm; }
+    try { return await _placeBlockGroupsCore(groups, all, opts, t0, lastYield, budget, stop, onProgress, LUNCH); }
+    finally { state.settings.fixedSlots = fsSaved; invalidateIndex(); }
+  }
+  async function _placeBlockGroupsCore(groups, all, opts, t0, lastYield, budget, stop, onProgress, LUNCH) {
+    const E = createSugEngine();
     for (const id of all) E.move(id, -1); // 対象のコマはいったん外して探す
     const base = E.mark();
     const days = E.days;
@@ -7386,6 +7432,21 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return { ok: true, tried, valid, lunch: chosen.cand.lunch, bumped: chosen.cand.bumped.length, moves: chosen.changes, groupIds: all };
   }
 
+  // 連続配置の結果を時間割に入れる。グループのコマはロックし、固定の時間も置いた位置に書き換える。違反が出たら元に戻して false
+  function applyBlockPlacement(r) {
+    const backup = {}; for (const m of r.moves) backup[m.id] = state.placements[m.id];
+    const fsBackup = state.settings.fixedSlots;
+    const grp = new Set(r.groupIds);
+    for (const m of r.moves) state.placements[m.id] = null;
+    for (const m of r.moves) if (m.day) state.placements[m.id] = { day: m.day, period: m.period, locked: grp.has(m.id) || !!(backup[m.id] && backup[m.id].locked) };
+    if (fsBackup) { const nm = { ...fsBackup }; const touched = new Set();
+      for (const id of r.groupIds) { const it = state.items[id], q = state.placements[id]; const k = (it.subj || '') + '|' + (it.cls || []).join(','); if (!touched.has(k)) { nm[k] = []; touched.add(k); } if (q && q.day) nm[k].push(q.day + q.period); }
+      state.settings.fixedSlots = nm; }
+    invalidateIndex();
+    let v = 0; for (const m of r.moves) if (m.day) v += (validatePlacement(m.id, m.day, m.period, 'safe', null).blocks || []).length;
+    if (v) { for (const id in backup) state.placements[id] = backup[id]; state.settings.fixedSlots = fsBackup; invalidateIndex(); return false; }
+    markDirty('blockPlace'); return true;
+  }
   async function openBlockPlacer() {
     const kwSaved = (state.settings.blockKeyword || '体育');
     const render = (kw) => {
@@ -7407,14 +7468,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         msg.textContent = '探しています…';
         const r = await placeBlockGroups(sel, { budgetMs: +document.getElementById('bp-sec').value * 1000, onProgress: (p) => { msg.textContent = `探しています… ${p.tried}通り（使える並べ方 ${p.valid}）`; } });
         if (!r.ok) { msg.textContent = '✖ ' + r.reason; return; }
-        const backup = {}; for (const m of r.moves) backup[m.id] = state.placements[m.id];
         pushHistory('blockPlace');
-        const grp = new Set(r.groupIds);
-        for (const m of r.moves) state.placements[m.id] = null;
-        for (const m of r.moves) if (m.day) state.placements[m.id] = { day: m.day, period: m.period, locked: grp.has(m.id) || !!(backup[m.id] && backup[m.id].locked) };
-        invalidateIndex();
-        let v = 0; for (const m of r.moves) if (m.day) v += (validatePlacement(m.id, m.day, m.period, 'safe', null).blocks || []).length;
-        if (v) { for (const id in backup) state.placements[id] = backup[id]; invalidateIndex(); msg.textContent = '✖ 確かめたところ違反が出たので取り消しました'; return; }
+        if (!applyBlockPlacement(r)) { msg.textContent = '✖ 確かめたところ違反が出たので取り消しました'; return; }
         markDirty('blockPlace'); rerenderAll(); broadcastState();
         msg.textContent = `✓ ${sel.map(g => g.grade + '年').join('・')}を連続配置しました（${r.tried}通り試し、どかして入れ直したコマ ${r.bumped}、昼休みまたぎ ${r.lunch}）。置いたコマはロックしました`;
         flash(msg.textContent, 4000);
@@ -7548,12 +7603,34 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   const DEFAULT_FIXED_SUBJECTS = ['LHR', '総合的な探究', '自由選択', '体育'];
   const _normName = (s) => String(s || '').normalize('NFKC').replace(/\s/g, '');
   function fixedSubjectList() { const v = state.settings && state.settings.fixedSubjects; return Array.isArray(v) ? v : DEFAULT_FIXED_SUBJECTS; }
+  // 速くするための覚え書き（AI配置などで何百万回も呼ばれる）。科目の一覧が変わったら作り直す
+  const _fixedMemo = new WeakMap(); let _fixedSig = '';
   function isFixedSubjectItem(it) {
     if (!it) return false;
+    const sig = fixedSubjectList().join('|'); if (sig !== _fixedSig) { _fixedSig = sig; _fixedMemo.clear?.(); }
+    const c = _fixedMemo.get(it); if (c && c.sig === sig) return c.v;
+    const v = _isFixedSubjectItemRaw(it); _fixedMemo.set(it, { sig, v }); return v;
+  }
+  function _isFixedSubjectItemRaw(it) {
     const names = [it.subj, it.subjKey, it.realSubj].map(_normName).join('|');
     return fixedSubjectList().some(k => { const n = _normName(k); return n && names.includes(n); });
   }
 
+  /* 固定の時間: 改善で動かさない科目のコマを置いてよい時間（「科目|クラス」ごと。例 総合的な探究の時間|1-1 → ['Mon4']）
+     読み込み時に今の位置から作り、学校設定で確認・修正できる。どの機能でも、固定科目のコマはこの時間以外に置かない */
+  const _fsKey = (it) => (it.subj || '') + '|' + (it.cls || []).join(',');
+  function fixedSlotsOf(it) {
+    const m = state.settings && state.settings.fixedSlots; if (!m || !it) return null;
+    if (!isFixedSubjectItem(it)) return null;
+    const a = m[_fsKey(it)]; return Array.isArray(a) && a.length ? a : null;
+  }
+  function isOutsideFixedSlot(it, day, p) { const a = fixedSlotsOf(it); return !!a && !a.includes(day + p); }
+  // 今の配置から固定の時間を作る（固定科目のコマがある枠。2時間続きは2枠とも）
+  function rebuildFixedSlots() {
+    const m = {};
+    for (const id in state.items) { const it = state.items[id], q = state.placements[id]; if (!isFixedSubjectItem(it) || !q || !q.day) continue; const k = _fsKey(it); for (let j = 0; j < (it.span || 1); j++) { const v = q.day + (q.period + j); (m[k] ||= []); if (!m[k].includes(v)) m[k].push(v); } }
+    state.settings.fixedSlots = m; invalidateIndex(); return m;
+  }
   async function improveByRules(opts = {}) {
     const budget = opts.budgetMs ?? 20000;
     const stop = opts.shouldStop || (() => false);
@@ -19824,6 +19901,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.placeItem = placeItem;
       window.rebuildItems = rebuildMastersFromRaw;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.deepImprove = deepImprove; window.deepImproveUI = deepImproveUI; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
+      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.applyBlockPlacement = applyBlockPlacement; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.rebuildFixedSlots = rebuildFixedSlots; window.fixedSlotsOf = fixedSlotsOf; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;

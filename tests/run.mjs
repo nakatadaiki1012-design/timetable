@@ -449,7 +449,7 @@ await test('🏃 連続配置: 学年のグループを同じ日に続けて置�
     const gs = detectBlockGroups(); const g1 = gs.find(g => g.ok);
     const res = await placeBlockGroups([g1], { budgetMs: 4000 });
     if (!res.ok) return { err: res.reason };
-    for (const m of res.moves) if (m.day) state.placements[m.id] = { day: m.day, period: m.period, locked: res.groupIds.includes(m.id) }; invalidateIndex();
+    if (!applyBlockPlacement(res)) return { err: '反映で違反' };
     // 曜日ごとの並び
     const byDay = {}; g1.members.forEach((mb, i) => mb.ids.forEach(id => { const q = state.placements[id]; (byDay[q.day] ||= []).push([q.period, i]); }));
     const seqs = Object.values(byDay).map(a => a.sort((x, y) => x[0] - y[0]));
@@ -553,6 +553,33 @@ await test('🧹 じっくり改善: 時間をかけて点数を下げ、違反0
   assert(r.b.fx === r.a.fx, '固定科目のコマが動いた');
   assert(r.snap === 1 && /じっくり改善 \d+点/.test(r.name), 'スナップショットに残っていない: ' + r.name);
   assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
+await test('固定の時間: 固定科目は在庫に戻しても「残りを詰める」で固定の時間に戻り、どの機能でも固定の時間以外に置かない', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    const IT = state.items; const fm = state.settings.fixedSlots || {};
+    const fixedPlaced = Object.keys(IT).filter(id => fixedSlotsOf(IT[id]) && state.placements[id]?.day && (IT[id].span || 1) === 1).slice(0, 6);
+    const before = fixedPlaced.map(id => state.placements[id].day + state.placements[id].period);
+    // 判定: 固定の時間以外は置けない
+    const id0 = fixedPlaced[0]; const other = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].flatMap(d => [1, 2, 3, 4, 5, 6].map(p => [d, p])).find(([d, p]) => !fixedSlotsOf(IT[id0]).includes(d + p));
+    const blocked = (validatePlacement(id0, other[0], other[1], 'safe', null).blocks || []).some(b => /固定の時間/.test(b)) && isForbiddenForItem(IT[id0], other[0], other[1]);
+    // 在庫へ戻して「残りを詰める」
+    for (const id of fixedPlaced) state.placements[id] = null; invalidateIndex();
+    await ejectFillUI({ budgetMs: 8000 });
+    const after = fixedPlaced.map(id => state.placements[id] ? state.placements[id].day + state.placements[id].period : '在庫');
+    let outside = 0; for (const id in state.placements) { const q = state.placements[id]; const a = fixedSlotsOf(IT[id]); if (q?.day && a && !a.includes(q.day + q.period)) outside++; }
+    return { keys: Object.keys(fm).length, blocked, before, after, outside };
+  });
+  assert(r.keys > 0, '固定の時間が作られていない');
+  assert(r.blocked, '固定の時間以外に置けてしまう');
+  assert(r.after.every((x, i) => x !== '在庫'), '固定科目が在庫に残った: ' + JSON.stringify(r));
+  assert(r.outside === 0, '固定の時間以外に置かれた固定科目がある: ' + r.outside);
+  // 学校設定の表で時間を書き換えられる
+  await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(300);
+  assert((await pg.$$('#fixed-slots-table tbody tr')).length > 0, '固定の時間の表が出ない');
   await pg.close2();
 });
 

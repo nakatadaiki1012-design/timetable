@@ -260,6 +260,37 @@
     renderRuleScoreTable();
   }
 
+  // 固定の時間の表: 科目ごとに、クラスと時間をまとめて見せ、時間を書き換えられる
+  const _jpSlot = (x) => DAYJP[x.slice(0, 3)] + x.slice(3);
+  function _parseSlots(text) {
+    const J2E = { '月': 'Mon', '火': 'Tue', '水': 'Wed', '木': 'Thu', '金': 'Fri', '土': 'Sat' };
+    return String(text || '').normalize('NFKC').split(/[、,\s]+/).map(t => { const m = /^([月火水木金土])(\d{1,2})$/.exec(t.trim()); return m ? J2E[m[1]] + Number(m[2]) : null; }).filter(Boolean);
+  }
+  function renderFixedSlotsTable() {
+    const box = document.getElementById('fixed-slots-table'); if (!box) return;
+    const m = state.settings.fixedSlots || {};
+    const bySubj = {};
+    for (const k of Object.keys(m)) { const [subj, cls] = k.split('|'); (bySubj[subj] ||= []).push({ k, cls, slots: m[k] }); }
+    const subs = Object.keys(bySubj).sort((a, b) => a.localeCompare(b, 'ja'));
+    box.innerHTML = subs.length ? `<table class="rule-table"><thead><tr><th>科目</th><th>クラス</th><th>固定の時間</th></tr></thead><tbody>${subs.map(sj => {
+      const rows = bySubj[sj]; const kinds = [...new Set(rows.map(r => r.slots.slice().sort().join(',')))];
+      const same = kinds.length === 1;
+      const txt = same ? rows[0].slots.map(_jpSlot).join('、') : '';
+      return `<tr><td><div class="rule-name">${escapeHtml(sj)}</div></td><td class="rule-note">${rows.length}クラス${same ? '' : '（クラスごとに違う）'}</td>
+        <td>${same ? `<input type="text" data-fs-subj="${escapeAttr(sj)}" value="${escapeAttr(txt)}" style="width:140px">` : rows.map(r => `<div class="rule-note">${escapeHtml(r.cls)}：${r.slots.map(_jpSlot).join('、')}</div>`).join('')}</td></tr>`;
+    }).join('')}</tbody></table>` : '<div class="muted small">まだありません（「今の位置から作り直す」で作れます）</div>';
+    box.querySelectorAll('input[data-fs-subj]').forEach(el => el.addEventListener('change', () => {
+      const sj = el.dataset.fsSubj; const slots = _parseSlots(el.value);
+      if (el.value.trim() && !slots.length) { flash('「月4、木4」のように書いてください'); return; }
+      pushHistory('fixedSlots');
+      const nm = { ...(state.settings.fixedSlots || {}) };
+      for (const k of Object.keys(nm)) if (k.split('|')[0] === sj) { if (slots.length) nm[k] = slots; else delete nm[k]; }
+      state.settings.fixedSlots = nm; invalidateIndex(); markDirty('fixedSlots'); flash(`${sj} の固定の時間を ${slots.length ? slots.map(_jpSlot).join('・') : 'なし'} にしました`);
+      setTimeout(renderFixedSlotsTable, 0);
+    }));
+    const rb = document.getElementById('btn-fixed-slots-rebuild');
+    if (rb && !rb._bound) { rb._bound = true; rb.addEventListener('click', () => { pushHistory('fixedSlots'); const fm = rebuildFixedSlots(); markDirty('fixedSlots'); renderFixedSlotsTable(); flash(`固定の時間を、今の位置から ${Object.keys(fm).length} 件作りました`); }); }
+  }
   // ルールの点数: 重みの入力欄と、今の時間割での件数・点数
   function renderRuleScoreTable() {
     const box = document.getElementById('rule-score-table'); if (!box) return;
@@ -290,6 +321,7 @@
         markDirty('fixedSubjects'); flash('改善で動かさない科目を保存しました');
       }); }
     }
+    renderFixedSlotsTable();
     const def = document.getElementById('btn-rule-default');
     if (def && !def._bound) { def._bound = true; def.addEventListener('click', () => { pushHistory('ruleWeight'); state.settings.ruleWeights = {}; markDirty('ruleWeight'); renderRuleScoreTable(); flash('ルールの点数を初期値に戻しました'); }); }
   }

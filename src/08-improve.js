@@ -12,12 +12,34 @@
   const DEFAULT_FIXED_SUBJECTS = ['LHR', '総合的な探究', '自由選択', '体育'];
   const _normName = (s) => String(s || '').normalize('NFKC').replace(/\s/g, '');
   function fixedSubjectList() { const v = state.settings && state.settings.fixedSubjects; return Array.isArray(v) ? v : DEFAULT_FIXED_SUBJECTS; }
+  // 速くするための覚え書き（AI配置などで何百万回も呼ばれる）。科目の一覧が変わったら作り直す
+  const _fixedMemo = new WeakMap(); let _fixedSig = '';
   function isFixedSubjectItem(it) {
     if (!it) return false;
+    const sig = fixedSubjectList().join('|'); if (sig !== _fixedSig) { _fixedSig = sig; _fixedMemo.clear?.(); }
+    const c = _fixedMemo.get(it); if (c && c.sig === sig) return c.v;
+    const v = _isFixedSubjectItemRaw(it); _fixedMemo.set(it, { sig, v }); return v;
+  }
+  function _isFixedSubjectItemRaw(it) {
     const names = [it.subj, it.subjKey, it.realSubj].map(_normName).join('|');
     return fixedSubjectList().some(k => { const n = _normName(k); return n && names.includes(n); });
   }
 
+  /* 固定の時間: 改善で動かさない科目のコマを置いてよい時間（「科目|クラス」ごと。例 総合的な探究の時間|1-1 → ['Mon4']）
+     読み込み時に今の位置から作り、学校設定で確認・修正できる。どの機能でも、固定科目のコマはこの時間以外に置かない */
+  const _fsKey = (it) => (it.subj || '') + '|' + (it.cls || []).join(',');
+  function fixedSlotsOf(it) {
+    const m = state.settings && state.settings.fixedSlots; if (!m || !it) return null;
+    if (!isFixedSubjectItem(it)) return null;
+    const a = m[_fsKey(it)]; return Array.isArray(a) && a.length ? a : null;
+  }
+  function isOutsideFixedSlot(it, day, p) { const a = fixedSlotsOf(it); return !!a && !a.includes(day + p); }
+  // 今の配置から固定の時間を作る（固定科目のコマがある枠。2時間続きは2枠とも）
+  function rebuildFixedSlots() {
+    const m = {};
+    for (const id in state.items) { const it = state.items[id], q = state.placements[id]; if (!isFixedSubjectItem(it) || !q || !q.day) continue; const k = _fsKey(it); for (let j = 0; j < (it.span || 1); j++) { const v = q.day + (q.period + j); (m[k] ||= []); if (!m[k].includes(v)) m[k].push(v); } }
+    state.settings.fixedSlots = m; invalidateIndex(); return m;
+  }
   async function improveByRules(opts = {}) {
     const budget = opts.budgetMs ?? 20000;
     const stop = opts.shouldStop || (() => false);
