@@ -7450,3 +7450,11 @@ td.pt-ev { background: #fef3c7; text-align: center; vertical-align: middle; }
 .ps-btns { display: flex; gap: 6px; justify-content: flex-start; flex-wrap: wrap; }
 .ps-sug, .ps-list, .ps-result { box-sizing: border-box; max-width: 100%; }
 .ps-item { flex-wrap: wrap; }
+/* 🏃 グループを連続配置 */
+.bp-wrap { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 8px; }
+.bp-note { font-size: 12px; color: #64748b; }
+.bp-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; }
+.bp-row input, .bp-row select { padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 6px; }
+.bp-list { display: flex; flex-direction: column; gap: 4px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px; max-height: 32vh; overflow: auto; }
+.bp-g { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.bp-g.ng { color: #94a3b8; } .bp-why { font-size: 11px; color: #b45309; }
