@@ -8,7 +8,8 @@
   function listMeetingItems() { return Object.keys(state.items).filter(id => isMeetingItem(state.items[id]) && (state.items[id].teas || []).length); }
   async function searchMeetingSlots(mid, opts = {}) {
     const budget = opts.budgetMs ?? 12000; const t0 = performance.now(); let lastYield = t0; const onProgress = opts.onProgress || (() => { });
-    const E = createSugEngine();
+    const P0 = opts.placements || state.placements;
+    const E = createSugEngine(P0);
     for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true;
     const canBump = (o) => o !== mid && !E.locked[o];
     const origS = E.pos[mid]; const base = E.cost();
@@ -33,7 +34,7 @@
           for (const m of res[0].moves) E.move(m.id, E.slotOf[m.day + '|' + m.period]);
         }
         if (ok) {
-          const moves = []; for (const id of E.ids) { const q = state.placements[id]; const to = E.toPlacement(E.pos[id]); if (to && !(q && q.day === to.day && q.period === to.period)) moves.push({ id, day: to.day, period: to.period, fromDay: q && q.day || null, fromPeriod: q && q.period || null }); }
+          const moves = []; for (const id of E.ids) { const q = P0[id]; const to = E.toPlacement(E.pos[id]); if (to && !(q && q.day === to.day && q.period === to.period)) moves.push({ id, day: to.day, period: to.period, fromDay: q && q.day || null, fromPeriod: q && q.period || null }); }
           out.push({ s, day: E.slotDay[s], period: E.slotP[s], delta: Math.round((E.cost() - base) * 10) / 10, moves, bumped: bumped.length });
         }
       }
