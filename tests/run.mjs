@@ -614,6 +614,41 @@ await test('許容（この問題はOK）: 許容した問題は数えない（r
   await pg.close2();
 });
 
+await test('📊 版を比べる・🔀 もしも: 比較表の数が ruleScore と一致し、もしもは今の時間割を変えずに組み直す', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    // 比較表: 今の版と、少し動かした版
+    const P2 = JSON.parse(JSON.stringify(state.placements));
+    const ids = Object.keys(state.items).filter(id => P2[id]?.day && !isFixedSubjectItem(state.items[id]));
+    P2[ids[0]] = { ...P2[ids[0]], period: P2[ids[0]].period === 1 ? 2 : 1 };
+    const cmp = compareVersionsHTML([{ name: 'A', placements: state.placements }, { name: 'B', placements: P2 }]);
+    const div = document.createElement('div'); div.innerHTML = cmp.html;
+    const rows = [...div.querySelectorAll('tbody tr')]; const totalRow = rows.find(tr => /合計点/.test(tr.textContent));
+    const tA = Number(totalRow.children[1].textContent), tB = Number(totalRow.children[2].textContent);
+    const match = Math.abs(tA - ruleScore(state.placements)) < 0.01 && Math.abs(tB - ruleScore(P2)) < 0.01;
+    const r4row = rows.find(tr => /^4連続/.test(tr.children[0].textContent));
+    const r4ok = Number(r4row.children[1].textContent) === ruleScore(state.placements, true).rules.r4.count;
+    // もしも: 固定グループ（LHR など）を、ほかの時間へ
+    const before = JSON.stringify(state.placements);
+    const T = whatIfTargets(); const t = T.find(x => x.kind === 'fixed' && x.ids.length === 1);
+    const cand = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].flatMap(d => [2, 3, 5].map(p => d + p)).filter(x => !t.slots.includes(x));
+    let res = null; for (const sv of cand.slice(0, 6)) { res = await buildWhatIf(t, [sv], { budgetMs: 4000 }); if (res.ok) { res.sv = sv; break; } }
+    const unchanged = JSON.stringify(state.placements) === before;
+    let movedTo = null, viol = null;
+    if (res && res.ok) { const q = res.W[t.ids[0]]; movedTo = q.day + q.period; const keep = state.placements, keepF = state.settings.fixedSlots; state.placements = res.W; state.settings.fixedSlots = res.fixedSlots; invalidateIndex(); viol = 0; for (const id in state.placements) { const qq = state.placements[id]; if (qq && qq.day) viol += (validatePlacement(id, qq.day, qq.period, 'safe', null).blocks || []).length; } state.placements = keep; state.settings.fixedSlots = keepF; invalidateIndex(); }
+    return { match, r4ok, unchanged, ok: !!(res && res.ok), reason: res && res.reason, sv: res && res.sv, movedTo, viol };
+  });
+  assert(r.match && r.r4ok, '比較表の数が ruleScore と合わない');
+  assert(r.unchanged, 'もしもで今の時間割が変わった');
+  assert(r.ok || r.reason, 'もしもの結果も理由も無い');
+  if (r.ok) assert(r.movedTo === r.sv && r.viol === 0, `もしもの版が指定の時間でない／違反がある ${JSON.stringify(r)}`);
+  // 画面: 版を比べるの窓
+  await pg.click('#btn-compare'); await pg.waitForSelector('.cmp-table');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);
