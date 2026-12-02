@@ -1471,8 +1471,9 @@
       }
     }
     render();
-    // 在庫のコマ: 押し出し連鎖の探索（ルールの点数で良い順）を少し後から足す。見つかった案を「連動」の先頭に出す
-    if (!(state.placements[id] && state.placements[id].day) && typeof chainSuggestions === 'function') {
+    // 押し出し連鎖の探索（ルールの点数で良い順・何も変わらない案は除く）を少し後から足す。見つかった案を「連動」の先頭に出す
+    // 在庫のコマにも、配置済みのコマ（ロックしていないもの）にも使う
+    if (!(state.placements[id] && state.placements[id].locked) && typeof chainSuggestions === 'function') {
       try {
         const chain = await chainSuggestions(id, { budgetMs: window.__SUG_DEEP ? 6000 : 2500 });
         if (__openToken !== openPropSuggestions._token || overlay.style.display === 'none') return;
