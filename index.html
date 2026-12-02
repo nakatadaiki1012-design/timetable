@@ -336,6 +336,11 @@
             <label for="fixed-subjects"><b>改善で動かさない科目</b></label>
             <input id="fixed-subjects" type="text" placeholder="例: LHR、総合的な探究、自由選択、体育">
             <div class="note">「🧹 連続・偏り改善」や AI探索の仕上げで、ここに書いた科目のコマは動かしません（読点・カンマで区切る。科目名の一部でも可）。.ide から読み込むとロックが外れるので、ロックの代わりに使えます。空にすると、ロック以外はすべて動かします。</div>
+            <div class="fixed-slots">
+              <div class="row gap"><b>固定の時間</b><button id="btn-fixed-slots-rebuild" class="btn secondary mini" type="button">今の位置から作り直す</button></div>
+              <div class="note">上の科目のコマは、どの機能（AI・提案・残りを詰める・改善・違反の解消）でも、ここの時間以外には置きません。在庫に戻っても、ここの時間へ戻します。読み込んだ時の位置から自動で作ります。時間は「月4、木4」のように書きます（空にすると、その科目は時間を決めない）。</div>
+              <div id="fixed-slots-table"></div>
+            </div>
           </div>
         </div>
 
