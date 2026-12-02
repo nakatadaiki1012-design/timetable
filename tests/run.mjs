@@ -537,6 +537,25 @@ await test('🗓 会議の時間探し: 会議を全部の枠に置いてみて�
   await pg.close2();
 });
 
+await test('🧹 じっくり改善: 時間をかけて点数を下げ、違反0・配置数そのまま・固定は動かさず、スナップショットに残す', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    const st = () => { let v = 0, n = 0; for (const id in state.items) { const q = state.placements[id]; if (q && q.day) { n++; v += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } }
+      const fx = Object.keys(state.items).filter(id => isFixedSubjectItem(state.items[id]) && state.placements[id]?.day).map(id => id + state.placements[id].day + state.placements[id].period).join(); return { total: ruleScore(), v, n, fx }; };
+    const a = st(); const snaps0 = state.snapshots.length;
+    await deepImproveUI(0.25); // 15秒
+    const b = st();
+    return { a, b, snap: state.snapshots.length - snaps0, name: (state.snapshots[state.snapshots.length - 1] || {}).name, msg: document.getElementById('ai-status').textContent };
+  });
+  assert(r.b.total < r.a.total, `点数が下がらない ${r.a.total}→${r.b.total}`);
+  assert(r.b.v === 0 && r.b.n === r.a.n, `違反／配置数 ${JSON.stringify([r.a.v, r.b.v, r.a.n, r.b.n])}`);
+  assert(r.b.fx === r.a.fx, '固定科目のコマが動いた');
+  assert(r.snap === 1 && /じっくり改善 \d+点/.test(r.name), 'スナップショットに残っていない: ' + r.name);
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('固定の時間: 固定科目は在庫に戻しても「残りを詰める」で固定の時間に戻り、どの機能でも固定の時間以外に置かない', async () => {
   const pg = await openApp();
   await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);

@@ -44,7 +44,8 @@
     const budget = opts.budgetMs ?? 20000;
     const stop = opts.shouldStop || (() => false);
     const onProgress = opts.onProgress || (() => { });
-    const E = createSugEngine();
+    const P0 = opts.placements || state.placements; // じっくり改善では作業用の写しを渡す
+    const E = createSugEngine(P0);
     for (const id of E.ids) if (isFixedSubjectItem(state.items[id])) E.locked[id] = true;
     const movable = E.ids.filter(id => E.pos[id] >= 0 && !E.locked[id]);
     const LUNCH = Number(state.settings.lunchAfter || 0);
@@ -139,7 +140,7 @@
     const m0 = E.mark(); for (const id of movable) if (E.pos[id] !== bestPos[id]) E.move(id, -1);
     for (const id of movable) if (E.pos[id] !== bestPos[id]) E.move(id, bestPos[id]);
     const changes = [];
-    for (const id of movable) { const q = state.placements[id]; const to = E.toPlacement(E.pos[id]); if (to && (!q || q.day !== to.day || q.period !== to.period)) changes.push({ id, day: to.day, period: to.period }); }
+    for (const id of movable) { const q = P0[id]; const to = E.toPlacement(E.pos[id]); if (to && (!q || q.day !== to.day || q.period !== to.period)) changes.push({ id, day: to.day, period: to.period }); }
     void m0;
     return { start, best, it, acc, lnsTry, lnsAcc, changes, ms: Math.round(performance.now() - t0), stopped: stop() };
   }
