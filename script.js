@@ -4558,7 +4558,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     { key: 'mas', w: 60, name: '音楽・美術で違う学年の授業が続く', note: '同じ先生。昼休みをはさむならOK' },
     { key: 'f5', w: 40, name: '先生の1日5コマ', note: '7時間ある曜日と、会議のある日は除く' },
     { key: 'spr', w: 20, name: '週2回以上の授業が続いた曜日に固まる', note: '続いた曜日の組が、避けられない数を超えた分' },
-    { key: 'fb', w: 15, name: '同じ授業の1時間目が2回以上', note: '2回目から1件' },
+    { key: 'fb', w: 15, name: '同じ授業の1時間目が多い', note: '週2〜3回の授業は1回、週4回以上は2回を超えた分' },
+    { key: 'fb2', w: 10, name: '週4回以上の授業の1時間目が2回', note: '2回までは許すが、なるべく避ける' },
     { key: 'ab', w: 15, name: '同じ授業の午後が半分より多い', note: '半分を超えた分' },
     { key: 'r3', w: 12, name: '先生の3時間連続', note: '昼休みで切れる' },
     { key: 'bal', w: 10, name: '先生の曜日ごとのコマ数のばらつき', note: '分散（ばらつきの大きさ）× 重み' },
@@ -4620,7 +4621,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     cnt.bal = Math.round(bal * 10) / 10;
     for (const k in g) {
       const o = g[k]; if (o.n < 2) continue;
-      if (o.f > 1) cnt.fb += o.f - 1;
+      // 1時間目: 週2〜3回の授業は1回まで、週4回以上は2回まで（ちょうど2回は別のルール fb2 で軽く数える）
+      { const lim = o.n >= 4 ? 2 : 1; if (o.f > lim) cnt.fb += o.f - lim; if (o.n >= 4 && o.f === 2) cnt.fb2++; }
       const amax = Math.ceil(o.n / 2); if (o.a > amax) cnt.ab += o.a - amax;
       for (const d in o.days) if (o.days[d] > 1) cnt.sd += o.days[d] - 1;
       const di = days.map((d, i) => o.days[d] ? i : -1).filter(i => i >= 0);
@@ -7504,7 +7506,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       let n = 0, f = 0, a = 0; const dc = {};
       for (const id of members[g]) { const s = pos[id]; if (s < 0) continue; n++; const p = slotP[s]; if (p === 1) f++; if (LUNCH && p > LUNCH) a++; dc[slotDay[s]] = (dc[slotDay[s]] || 0) + 1; }
       if (n < 2) return 0;
-      let c = 0; if (f > 1) c += W.fb * (f - 1); const amax = Math.ceil(n / 2); if (a > amax) c += W.ab * (a - amax);
+      let c = 0; const lim = n >= 4 ? 2 : 1; if (f > lim) c += W.fb * (f - lim); if (n >= 4 && f === 2) c += W.fb2; const amax = Math.ceil(n / 2); if (a > amax) c += W.ab * (a - amax);
       for (const d in dc) if (dc[d] > 1) c += W.sd * (dc[d] - 1);
       const di = days.map((d, i) => dc[d] ? i : -1).filter(i => i >= 0); let adj = 0; for (let i = 1; i < di.length; i++) if (di[i] === di[i - 1] + 1) adj++;
       const mn = di.length <= 3 ? 0 : di.length === 4 ? 2 : 4; if (adj > mn) c += W.spr * (adj - mn);
@@ -19201,7 +19203,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.previewSuggestionMoves = previewSuggestionMoves;
       window.placeItem = placeItem;
       window.rebuildItems = rebuildMastersFromRaw;
-      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
+      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;
