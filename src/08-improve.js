@@ -1,0 +1,162 @@
+
+  /* =======================
+     ルール重視の自動改善（「🧹 連続・偏り改善」と、全コマ配置済みの時の「AI探索」で使う）
+     ルールの点数（ruleScore）を下げる。どの段階でも「違反を増やさない・配置数を変えない」を守る。
+     ・焼きなまし: コマを空いた枠へ移す／同じクラスのコマと入れ替える／2時間続きのコマと、ふつうのコマ2つを入れ替える
+       （点数が上がる手も、はじめのうちは時々採る。最後に一番良かった状態を採用する）
+     ・まとめて崩して組み直す（LNS）: 問題のある「先生×曜日」のコマと、同じクラスのコマを 8〜14 個外し、
+       押し出し連鎖の探索で入れ直す。点数が下がった時だけ採用する
+     動かさないコマ: ロック済み／「改善で動かさない科目」に入っている科目／在庫のコマ（改善では置かない）
+     計算は createSugEngine の占有表と点数の差分で行う（時間割を丸ごと写さないので速い）
+  ======================= */
+  const DEFAULT_FIXED_SUBJECTS = ['LHR', '総合的な探究', '自由選択', '体育'];
+  const _normName = (s) => String(s || '').normalize('NFKC').replace(/\s/g, '');
+  function fixedSubjectList() { const v = state.settings && state.settings.fixedSubjects; return Array.isArray(v) ? v : DEFAULT_FIXED_SUBJECTS; }
+  function isFixedSubjectItem(it) {
+    if (!it) return false;
+    const names = [it.subj, it.subjKey, it.realSubj].map(_normName).join('|');
+    return fixedSubjectList().some(k => { const n = _normName(k); return n && names.includes(n); });
+  }
+
+  async function improveByRules(opts = {}) {
+    const budget = opts.budgetMs ?? 20000;
+    const stop = opts.shouldStop || (() => false);
+    const onProgress = opts.onProgress || (() => { });
+    const E = createSugEngine();
+    for (const id of E.ids) if (isFixedSubjectItem(state.items[id])) E.locked[id] = true;
+    const movable = E.ids.filter(id => E.pos[id] >= 0 && !E.locked[id]);
+    const LUNCH = Number(state.settings.lunchAfter || 0);
+    const t0 = performance.now(); let lastYield = t0;
+    const start = E.cost(); let cur = start, best = start;
+    const snap = () => { const o = {}; for (const id of movable) o[id] = E.pos[id]; return o; };
+    let bestPos = snap();
+    // 動かしたコマが、その枠に置けるか（静的に置ける・ほかのコマとぶつからない）
+    const okAt = (id) => { const s = E.pos[id]; if (s < 0 || !E.staticSlots(id)[s]) return false; const cf = E.conflicts(id, s); return !!cf && cf.size === 0; };
+    const clsOf = (id) => state.items[id].cls || [];
+    const shareCls = (a, b) => clsOf(a).some(c => clsOf(b).includes(c));
+    // 問題のあるコマ（先生のその日の4コマ以上・連続、同じ授業の同じ日）を多めに選ぶ
+    let probs = [];
+    const refreshProbs = () => {
+      const td = {}, gd = {};
+      for (const id of movable) { const s = E.pos[id]; if (s < 0) continue; const d = E.slotDay[s]; for (const t of (state.items[id].teas || [])) (td[t + '|' + d] ||= []).push(id); const it = state.items[id]; (gd[it.subjKey + '|' + clsOf(id).join(',') + '|' + d] ||= []).push(id); }
+      probs = []; for (const k in td) if (td[k].length >= 4) probs.push(...td[k]); for (const k in gd) if (gd[k].length > 1) probs.push(...gd[k]);
+    };
+    refreshProbs();
+    let it = 0, acc = 0, lnsTry = 0, lnsAcc = 0;
+    const tryMoves = (moves, T) => {
+      const m = E.mark();
+      for (const [id] of moves) E.move(id, -1);
+      for (const [id, s] of moves) E.move(id, s);
+      if (!moves.every(([id]) => okAt(id))) { E.undoTo(m); return false; }
+      const c = E.cost(), d = c - cur;
+      if (d <= 0 || (T > 0 && Math.random() < Math.exp(-d / T))) { cur = c; acc++; if (cur < best - 1e-9) { best = cur; bestPos = snap(); } return true; }
+      E.undoTo(m); return false;
+    };
+    // まとめて崩して組み直す
+    const lnsRound = async () => {
+      lnsTry++;
+      const td = {}; for (const id of movable) { const s = E.pos[id]; if (s < 0) continue; for (const t of (state.items[id].teas || [])) (td[t + '|' + E.slotDay[s]] ||= []).push(id); }
+      const groups = Object.values(td).filter(a => a.length >= 4); if (!groups.length) return;
+      const grp = groups[Math.floor(Math.random() * groups.length)];
+      const R = new Set(grp.slice().sort(() => Math.random() - 0.5).slice(0, 3));
+      const cl = new Set([...R].flatMap(clsOf));
+      const near = movable.filter(id => E.pos[id] >= 0 && clsOf(id).some(c => cl.has(c)));
+      const k = 8 + Math.floor(Math.random() * 7); let guard = 0;
+      while (R.size < k && guard++ < 200) { const src = Math.random() < 0.75 && near.length ? near : movable; R.add(src[Math.floor(Math.random() * src.length)]); }
+      const m = E.mark();
+      for (const id of R) E.move(id, -1);
+      const order = [...R].sort((a, b) => E.staticSlots(a).count - E.staticSlots(b).count);
+      for (const id of order) {
+        if (E.pos[id] >= 0) continue; // 前のコマの連鎖で一緒に置かれた
+        const res = await sugChainSearch(id, { engine: E, budgetMs: 150, beam: 40, maxDepth: 8, maxResults: 1 });
+        if (!res.length) { E.undoTo(m); return; }
+        for (const mv of res[0].moves) E.move(mv.id, -1);
+        for (const mv of res[0].moves) E.move(mv.id, E.slotOf[mv.day + '|' + mv.period]);
+      }
+      if ([...R].some(id => !okAt(id))) { E.undoTo(m); return; }
+      const c = E.cost();
+      if (c < cur - 1e-9) { cur = c; lnsAcc++; if (cur < best - 1e-9) { best = cur; bestPos = snap(); } }
+      else E.undoTo(m);
+    };
+    while (performance.now() - t0 < budget && !stop() && movable.length) {
+      it++;
+      const frac = (performance.now() - t0) / budget;
+      const T = (opts.T0 ?? 25) * Math.pow(0.02, frac);
+      if (it % 2500 === 0) { refreshProbs(); await lnsRound(); }
+      const pool = (probs.length && Math.random() < 0.5) ? probs : movable;
+      const a = pool[Math.floor(Math.random() * pool.length)]; const pa = E.pos[a]; if (pa < 0) continue;
+      const s = Math.floor(Math.random() * E.S); if (s === pa || !E.staticSlots(a)[s]) continue;
+      const cf = E.conflicts(a, s); if (!cf) continue;
+      const sa = E.span[a];
+      let moves = null;
+      if (sa === 2) {
+        if (E.slotP[s] === LUNCH) continue; // 2時間続きは昼休みをまたがない
+        if (!cf.size) moves = [[a, s]];
+        else {
+          // 2時間続きのコマ ⇔ ふつうのコマ（同じクラス）を、同じ並びのまま元の2枠へ
+          const da = E.slotDay[pa], ds = E.slotDay[s];
+          if (da === ds && Math.abs(E.slotP[pa] - E.slotP[s]) < 2) continue;
+          moves = [[a, s]]; let ok = true;
+          for (const o of cf) {
+            if (E.locked[o] || E.span[o] !== 1 || !shareCls(a, o) || E.slotDay[E.pos[o]] !== ds) { ok = false; break; }
+            const off = E.slotP[E.pos[o]] - E.slotP[s]; if (off < 0 || off > 1) { ok = false; break; }
+            const to = E.slotOf[da + '|' + (E.slotP[pa] + off)]; if (to == null) { ok = false; break; }
+            moves.push([o, to]);
+          }
+          if (!ok) continue;
+        }
+      } else if (!cf.size) moves = [[a, s]];
+      else if (cf.size === 1) {
+        const b = [...cf][0]; if (E.locked[b] || E.span[b] !== 1 || !shareCls(a, b)) continue;
+        moves = [[a, s], [b, pa]];
+      } else continue;
+      tryMoves(moves, T);
+      if (performance.now() - lastYield > 30) { onProgress({ frac, start, cur, best, it, acc, lnsTry, lnsAcc }); await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); }
+    }
+    // 一番良かった状態に戻して、変わったコマを返す
+    const m0 = E.mark(); for (const id of movable) if (E.pos[id] !== bestPos[id]) E.move(id, -1);
+    for (const id of movable) if (E.pos[id] !== bestPos[id]) E.move(id, bestPos[id]);
+    const changes = [];
+    for (const id of movable) { const q = state.placements[id]; const to = E.toPlacement(E.pos[id]); if (to && (!q || q.day !== to.day || q.period !== to.period)) changes.push({ id, day: to.day, period: to.period }); }
+    void m0;
+    return { start, best, it, acc, lnsTry, lnsAcc, changes, ms: Math.round(performance.now() - t0), stopped: stop() };
+  }
+
+  // 画面から使う形: 進み具合を表示し、最後に違反・配置数を確かめてから反映（1回の「元に戻す」で戻せる）
+  let _improveRunning = null;
+  function improveIsRunning() { return !!_improveRunning; }
+  function improveStop() { if (_improveRunning) _improveRunning.stop = true; }
+  async function improveByRulesUI(opts = {}) {
+    if (_improveRunning) return null;
+    const run = _improveRunning = { stop: false };
+    const statusEl = document.getElementById('ai-status');
+    const pb = document.getElementById('ai-progress-bar');
+    const show = (t) => { if (statusEl) statusEl.textContent = t; };
+    try {
+      const viol = () => { let n = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) n += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } return n; };
+      const placedN = () => Object.values(state.placements).filter(q => q && q.day).length;
+      const before = ruleScore(state.placements, true); const v0 = viol(), n0 = placedN();
+      show('🧹 ルールの点数で改善中…');
+      const r = await improveByRules({ ...opts, shouldStop: () => run.stop || (opts.shouldStop && opts.shouldStop()),
+        onProgress: (p) => { if (pb) pb.style.width = Math.round(p.frac * 100) + '%'; show(`🧹 改善中… ルールの点数 ${Math.round(p.start)} → ${Math.round(p.best)}（${Math.round(p.frac * 100)}%・止めるにはもう一度押す）`); } });
+      if (pb) pb.style.width = '0%';
+      if (!r.changes.length || r.best >= r.start - 1e-9) { show(`🧹 改善できる所は見つかりませんでした（ルールの点数 ${before.total}）`); flash('改善できる所は見つかりませんでした'); return { before, after: before, changed: 0 }; }
+      const backup = {}; for (const c of r.changes) backup[c.id] = state.placements[c.id];
+      pushHistory('improveByRules');
+      for (const c of r.changes) state.placements[c.id] = null;
+      for (const c of r.changes) state.placements[c.id] = { day: c.day, period: c.period, locked: false };
+      invalidateIndex();
+      // 念のため、今までの判定でも確かめる（違反が増えた・配置数が変わった・点数が上がったなら戻す）
+      const after = ruleScore(state.placements, true);
+      if (viol() > v0 || placedN() !== n0 || after.total > before.total) {
+        for (const id in backup) state.placements[id] = backup[id]; invalidateIndex();
+        show('🧹 確かめたところ問題があったので、改善を取り消しました'); flash('改善を取り消しました（確認で問題）'); rerenderAll(); return { before, after: before, changed: 0 };
+      }
+      markDirty('improveByRules'); rerenderAll(); broadcastState();
+      const diff = RULE_DEFS.map(d => ({ d, a: before.rules[d.key].count, b: after.rules[d.key].count })).filter(x => x.a !== x.b && x.d.key !== 'bal')
+        .map(x => `${x.d.name.replace(/^(先生の|同じ授業の|同じ授業が)/, '')} ${x.a}→${x.b}`).slice(0, 6).join('、');
+      const msg = `🧹 ルールの点数 ${before.total} → ${after.total}（${r.changes.length}コマ移動${r.stopped ? '・途中で止めました' : ''}）${diff ? '：' + diff : ''}`;
+      show(msg); flash(msg, 5000);
+      return { before, after, changed: r.changes.length };
+    } finally { _improveRunning = null; }
+  }
