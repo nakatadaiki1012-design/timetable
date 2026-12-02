@@ -172,7 +172,7 @@ await test('ルールの点数: 好ましくない所を数え、学校設定で
   // 学校設定の表で重みを変える
   await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(400);
   const rows = await pg.$$eval('#rule-score-table input[data-rule]', els => els.length);
-  assert(rows === 12, '点数表の行が足りない: ' + rows);
+  assert(rows === 13, '点数表の行が足りない: ' + rows);
   const t0 = await pg.evaluate(() => ruleScore());
   const k = Object.entries(r.base.rules).find(([, v]) => v.count > 0)[0];
   await pg.fill(`#rule-score-table input[data-rule="${k}"]`, '0'); await pg.dispatchEvent(`#rule-score-table input[data-rule="${k}"]`, 'change'); await pg.waitForTimeout(300);
@@ -328,6 +328,37 @@ await test('提案: 何も変わらない案（同じ授業どうしの入れ替
   });
   assert(r.swapSame === true && r.swapDiff === false, '判定が違う: ' + JSON.stringify(r));
   assert(r.noopAny === 0 && r.noopTop === 0, '何も変わらない案が出た: ' + JSON.stringify(r));
+  await pg.close2();
+});
+
+await test('1時間目のルール: 週2〜3回は1回まで・週4回以上は2回まで（2回は fb2）。ruleScore と提案の土台が同じ数え方', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const IT = state.items; const by = {};
+    for (const id in IT) { const q = state.placements[id]; if (!q?.day || isMeetingItem(IT[id])) continue; (by[IT[id].subjKey + '|' + IT[id].cls.join(',')] ||= []).push(id); }
+    // テストデータは週3回までなので、週3回の授業に1コマ足して週4回の授業を作る（確かめ終わったら消す）
+    const g3 = Object.values(by).find(a => a.length === 3);
+    const extra = '__test4'; IT[extra] = JSON.parse(JSON.stringify(IT[g3[0]])); IT[extra].id = extra; state.placements[extra] = { ...state.placements[g3[0]] };
+    const g4 = [...g3, extra], g2 = Object.values(by).find(a => a.length >= 2 && a.length <= 3 && a !== g3);
+    const out = {};
+    for (const [name, g] of [['4回以上', g4], ['2〜3回', g2]]) {
+      const res = [];
+      for (let k = 0; k <= Math.min(3, g.length); k++) {
+        const P = JSON.parse(JSON.stringify(state.placements));
+        g.forEach((id, i) => { P[id] = { ...P[id], period: i < k ? 1 : 2 }; });
+        const sc = ruleScore(P, true); const E = createSugEngine(P);
+        res.push({ k, fb: sc.rules.fb.count, fb2: sc.rules.fb2.count, same: Math.abs(E.cost() - sc.total) < 1 });
+      }
+      out[name] = res;
+    }
+    delete IT[extra]; delete state.placements[extra]; invalidateIndex();
+    return out;
+  });
+  const d = (rows, k) => [rows[k].fb - rows[0].fb, rows[k].fb2 - rows[0].fb2];
+  const a = r['4回以上'], b = r['2〜3回'];
+  assert(JSON.stringify([d(a, 1), d(a, 2), d(a, 3)]) === JSON.stringify([[0, 0], [0, 1], [1, 0]]), '週4回以上の数え方が違う: ' + JSON.stringify(a));
+  assert(JSON.stringify([d(b, 1), d(b, 2)]) === JSON.stringify([[0, 0], [1, 0]]), '週2〜3回の数え方が違う: ' + JSON.stringify(b));
+  assert([...a, ...b].every(x => x.same), 'ruleScore と提案の土台の点数が違う: ' + JSON.stringify(r));
   await pg.close2();
 });
 
