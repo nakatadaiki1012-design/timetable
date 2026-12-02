@@ -1576,7 +1576,11 @@
   const _isRealClass = (c) => /^\d+-\d+$/.test(String(c));
   function isMeetingItem(it) { return !(it.cls || []).length || !(it.cls || []).every(_isRealClass); }
   // placements: 調べる配置（省略で今の配置）。detail=true なら内訳 { total, rules:{key:{count, points}} }
+  // 許容した問題（「この問題はOK」）。キーは listRuleProblems と同じ（例 r4|先生|Fri、sd|科目|クラス|Mon）
+  let _alRef = null, _alSet = new Set();
+  function allowedProblemSet() { const a = state.settings && state.settings.allowedProblems; if (a !== _alRef) { _alRef = a; _alSet = new Set((Array.isArray(a) ? a : []).map(x => x && x.key).filter(Boolean)); } return _alSet; }
   function ruleScore(placements = state.placements, detail = false, weights = null) {
+    const AL = allowedProblemSet(); const al = {};
     const W = weights || ruleWeights();
     const IT = state.items; const LUNCH = Number(state.settings.lunchAfter || 0);
     const days = DAYS.filter(d => maxPeriod(d) > 0);
@@ -1603,12 +1607,12 @@
     for (const k in td) {
       const ps = [...new Set(td[k])].sort((a, b) => a - b); const [t, day] = k.split('|');
       (perT[t] ||= {})[day] = ps.length;
-      if (ps.length >= 6) cnt.f6 += ps.length - 5;
+      if (ps.length >= 6) { if (AL.has('f6|' + t + '|' + day)) al.f6 = (al.f6 || 0) + ps.length - 5; else cnt.f6 += ps.length - 5; }
       else if (ps.length === 5 && maxPeriod(day) < 7 && !meetDay[k]) cnt.f5++;
       let run = 1;
       for (let i = 1; i < ps.length; i++) {
         run = (ps[i] === ps[i - 1] + 1 && ps[i - 1] !== LUNCH) ? run + 1 : 1;
-        if (run === 3) cnt.r3++; if (run >= 4) cnt.r4++;
+        if (run === 3) cnt.r3++; if (run >= 4) { if (AL.has('r4|' + t + '|' + day)) al.r4 = (al.r4 || 0) + 1; else cnt.r4++; }
       }
     }
     for (const k in ma) { const a = ma[k]; for (const [p1, g1] of a) for (const [p2, g2] of a) if (p2 === p1 + 1 && p1 !== LUNCH && g1 !== g2) cnt.mas++; }
@@ -1619,22 +1623,22 @@
       if (ds.length < 2) continue;
       const xs = ds.map(d => perT[t][d] || 0); const tot = xs.reduce((a, b) => a + b, 0); if (tot < 5) continue;
       const m = tot / ds.length; let v = 0; for (const x of xs) v += (x - m) * (x - m); bal += v;
-      const dd = Math.max(...xs) - Math.min(...xs); if (dd > 2) cnt.spd += dd - 2;
+      const dd = Math.max(...xs) - Math.min(...xs); if (dd > 2) { if (AL.has('spd|' + t)) al.spd = (al.spd || 0) + dd - 2; else cnt.spd += dd - 2; }
     }
     cnt.bal = Math.round(bal * 10) / 10;
     for (const k in g) {
       const o = g[k]; if (o.n < 2) continue;
       // 1時間目: 週2〜3回の授業は1回まで、週4回以上は2回まで（ちょうど2回は別のルール fb2 で軽く数える）
-      { const lim = o.n >= 4 ? 2 : 1; if (o.f > lim) cnt.fb += o.f - lim; if (o.n >= 4 && o.f === 2) cnt.fb2++; }
+      { const lim = o.n >= 4 ? 2 : 1; const ok = AL.has('fb|' + k); if (o.f > lim) { if (ok) al.fb = (al.fb || 0) + o.f - lim; else cnt.fb += o.f - lim; } if (o.n >= 4 && o.f === 2) { if (ok) al.fb2 = (al.fb2 || 0) + 1; else cnt.fb2++; } }
       const amax = Math.ceil(o.n / 2); if (o.a > amax) cnt.ab += o.a - amax;
-      for (const d in o.days) if (o.days[d] > 1) cnt.sd += o.days[d] - 1;
+      for (const d in o.days) if (o.days[d] > 1) { if (AL.has('sd|' + k + '|' + d)) al.sd = (al.sd || 0) + o.days[d] - 1; else cnt.sd += o.days[d] - 1; }
       const di = days.map((d, i) => o.days[d] ? i : -1).filter(i => i >= 0);
       let adj = 0; for (let i = 1; i < di.length; i++) if (di[i] === di[i - 1] + 1) adj++;
       const mn = di.length <= 3 ? 0 : di.length === 4 ? 2 : 4; if (adj > mn) cnt.spr += adj - mn;
     }
-    for (const key in hg) { const a = hg[key]; for (const [p1, k1] of a) if (k1 === 'H') for (const [p2, k2] of a) if (k2 === 'T' && Math.abs(p1 - p2) === 1 && Math.min(p1, p2) !== LUNCH) cnt.hp++; }
+    for (const key in hg) { const a = hg[key]; const ok = AL.has('hp|' + key); for (const [p1, k1] of a) if (k1 === 'H') for (const [p2, k2] of a) if (k2 === 'T' && Math.abs(p1 - p2) === 1 && Math.min(p1, p2) !== LUNCH) { if (ok) al.hp = (al.hp || 0) + 1; else cnt.hp++; } }
     let total = 0; const rules = {};
-    for (const r of RULE_DEFS) { const pts = cnt[r.key] * W[r.key]; total += pts; rules[r.key] = { count: cnt[r.key], points: Math.round(pts * 10) / 10 }; }
+    for (const r of RULE_DEFS) { const pts = cnt[r.key] * W[r.key]; total += pts; rules[r.key] = { count: cnt[r.key], points: Math.round(pts * 10) / 10 , allowed: al[r.key] || 0 }; }
     total = Math.round(total * 10) / 10;
-    return detail ? { total, rules } : total;
+    return detail ? { total, rules, allowedTotal: Object.values(al).reduce((a, b) => a + b, 0) } : total;
   }

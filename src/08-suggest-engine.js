@@ -19,7 +19,7 @@
     const S = slotDay.length;
     const LUNCH = Number(state.settings.lunchAfter || 0);
     const roomOn = !!state.settings.roomConflict;
-    const W = ruleWeights();
+    const W = ruleWeights(); const AL = allowedProblemSet();
     const ids = Object.keys(IT);
     const span = {}, res = {}, par = {}, locked = {}, meta = {};
     for (const id of ids) {
@@ -65,8 +65,8 @@
       const ps = []; let meet = false; const ma = [];
       for (let s = dayStart[d]; s < dayEnd[d]; s++) { const L = a[s]; if (!L.length) continue; ps.push(slotP[s]); for (const o of L) { if (meta[o].mt) meet = true; if (meta[o].ma) ma.push([slotP[s], meta[o].grade]); } }
       let c = 0; const n = ps.length;
-      if (n >= 6) c += W.f6 * (n - 5); else if (n === 5 && maxPeriod(d) < 7 && !meet) c += W.f5;
-      let run = 1; for (let i = 1; i < n; i++) { run = (ps[i] === ps[i - 1] + 1 && ps[i - 1] !== LUNCH) ? run + 1 : 1; if (run === 3) c += W.r3; if (run >= 4) c += W.r4; }
+      if (n >= 6) { if (!AL.has('f6|' + t + '|' + d)) c += W.f6 * (n - 5); } else if (n === 5 && maxPeriod(d) < 7 && !meet) c += W.f5;
+      let run = 1; for (let i = 1; i < n; i++) { run = (ps[i] === ps[i - 1] + 1 && ps[i - 1] !== LUNCH) ? run + 1 : 1; if (run === 3) c += W.r3; if (run >= 4 && !AL.has('r4|' + t + '|' + d)) c += W.r4; }
       for (const [p1, g1] of ma) for (const [p2, g2] of ma) if (p2 === p1 + 1 && p1 !== LUNCH && g1 !== g2) c += W.mas;
       return { c, n };
     }
@@ -76,14 +76,14 @@
       const xs = ds.map(d => tdN[t + '|' + d] || 0); const tot = xs.reduce((a, b) => a + b, 0); if (tot < 5) return 0;
       const m = tot / ds.length; let v = 0; for (const x of xs) v += (x - m) * (x - m);
       const dd = Math.max(...xs) - Math.min(...xs);
-      return W.bal * v + (dd > 2 ? W.spd * (dd - 2) : 0);
+      return W.bal * v + (dd > 2 && !AL.has('spd|' + t) ? W.spd * (dd - 2) : 0);
     }
     function gCost(g) {
       let n = 0, f = 0, a = 0; const dc = {};
       for (const id of members[g]) { const s = pos[id]; if (s < 0) continue; n++; const p = slotP[s]; if (p === 1) f++; if (LUNCH && p > LUNCH) a++; dc[slotDay[s]] = (dc[slotDay[s]] || 0) + 1; }
       if (n < 2) return 0;
-      let c = 0; const lim = n >= 4 ? 2 : 1; if (f > lim) c += W.fb * (f - lim); if (n >= 4 && f === 2) c += W.fb2; const amax = Math.ceil(n / 2); if (a > amax) c += W.ab * (a - amax);
-      for (const d in dc) if (dc[d] > 1) c += W.sd * (dc[d] - 1);
+      let c = 0; const lim = n >= 4 ? 2 : 1; const fbOk = AL.has('fb|' + g); if (!fbOk && f > lim) c += W.fb * (f - lim); if (!fbOk && n >= 4 && f === 2) c += W.fb2; const amax = Math.ceil(n / 2); if (a > amax) c += W.ab * (a - amax);
+      for (const d in dc) if (dc[d] > 1 && !AL.has('sd|' + g + '|' + d)) c += W.sd * (dc[d] - 1);
       const di = days.map((d, i) => dc[d] ? i : -1).filter(i => i >= 0); let adj = 0; for (let i = 1; i < di.length; i++) if (di[i] === di[i - 1] + 1) adj++;
       const mn = di.length <= 3 ? 0 : di.length === 4 ? 2 : 4; if (adj > mn) c += W.spr * (adj - mn);
       return c;
@@ -92,7 +92,7 @@
       const a = occ.get('C' + cl); if (!a) return 0; const H = [], T = [];
       for (let s = dayStart[d]; s < dayEnd[d]; s++) for (const o of a[s]) { const h = meta[o].hk; if (h === 'H') H.push(slotP[s]); else if (h === 'T') T.push(slotP[s]); }
       let n = 0; for (const p1 of H) for (const p2 of T) if (Math.abs(p1 - p2) === 1 && Math.min(p1, p2) !== LUNCH) n++;
-      return W.hp * n;
+      return AL.has('hp|' + cl + '|' + d) ? 0 : W.hp * n;
     }
     const part = new Map(); let total = 0;
     const setPart = (k, v) => { total += v - (part.get(k) || 0); part.set(k, v); };

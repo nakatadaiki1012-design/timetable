@@ -300,9 +300,12 @@
       const d = sc ? sc.rules[r.key] : null; const changed = W[r.key] !== r.w;
       return `<tr class="${d && d.count ? 'has' : ''}"><td><div class="rule-name">${escapeHtml(r.name)}</div><div class="rule-note">${escapeHtml(r.note)}</div></td>
         <td><input type="number" min="0" max="9999" step="1" data-rule="${r.key}" value="${W[r.key]}" class="${changed ? 'changed' : ''}" title="初期値 ${r.w}"></td>
-        <td class="num">${d ? d.count : '−'}</td><td class="num">${d ? d.points : '−'}</td></tr>`;
+        <td class="num">${d ? d.count : '−'}${d && d.allowed ? `<div class="rule-note">許容 ${d.allowed}</div>` : ''}</td><td class="num">${d ? d.points : '−'}</td></tr>`;
     }).join('')}</tbody></table>`;
-    const tot = document.getElementById('rule-score-total'); if (tot) tot.textContent = sc ? `今の時間割の合計: ${sc.total} 点` : '';
+    const tot = document.getElementById('rule-score-total'); if (tot) tot.textContent = sc ? `今の時間割の合計: ${sc.total} 点${sc.allowedTotal ? `（許容 ${sc.allowedTotal}件は数えない）` : ''}` : '';
+    const alBox = document.getElementById('allowed-list');
+    if (alBox) { const a = state.settings.allowedProblems || []; alBox.innerHTML = a.length ? a.map(x => `<div class="allowed-row"><span>${escapeHtml(x.label || x.key)}</span><button class="btn secondary mini" data-unallow="${escapeAttr(x.key)}">取り消す</button></div>`).join('') : '<div class="muted small">まだありません</div>';
+      alBox.querySelectorAll('[data-unallow]').forEach(b => b.onclick = () => { unallowProblem(b.dataset.unallow); renderRuleScoreTable(); flash('許容を取り消しました'); }); }
     box.querySelectorAll('input[data-rule]').forEach(el => el.addEventListener('change', () => {
       const v = Math.max(0, Math.min(9999, Number(el.value)));
       if (!Number.isFinite(v)) return;
