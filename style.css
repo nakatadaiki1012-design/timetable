@@ -7458,3 +7458,6 @@ td.pt-ev { background: #fef3c7; text-align: center; vertical-align: middle; }
 .bp-list { display: flex; flex-direction: column; gap: 4px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px; max-height: 32vh; overflow: auto; }
 .bp-g { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
 .bp-g.ng { color: #94a3b8; } .bp-why { font-size: 11px; color: #b45309; }
+/* 改善中は時間割を操作できないようにする */
+body.improving #grid, body.improving .stock, body.improving #stock-list { pointer-events: none; opacity: .65; }
+#improving-banner { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9000; background: #1e293b; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; box-shadow: 0 6px 20px rgba(0,0,0,.25); pointer-events: none; }
