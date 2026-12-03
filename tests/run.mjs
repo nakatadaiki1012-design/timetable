@@ -649,6 +649,27 @@ await test('📊 版を比べる・🔀 もしも: 比較表の数が ruleScore 
   await pg.close2();
 });
 
+await test('解けない原因を数で示す: 先生の固定コマ・出勤できる枠・1時間目の枠を数で出し、原因の固定コマを「もしも」で開ける', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    const L = listRuleProblems();
+    const withFixed = L.map(p => ({ p, c: explainProblemCause(p) })).find(x => x.c.whatIfKey);
+    const fbP = L.find(p => p.kind === 'fb'); const fbC = fbP ? explainProblemCause(fbP) : null;
+    const forced = withFixed ? await solveRuleProblem(withFixed.p, { budgetMs: 800, badDelta: -1e9 }) : null; // 必ず原因を付けさせる
+    return { label: withFixed && withFixed.p.label, lines: withFixed ? withFixed.c.lines : [], key: withFixed && withFixed.c.whatIfKey, fb: fbC ? fbC.lines : null, forcedCause: !!(forced && forced.cause && forced.cause.lines.length) };
+  });
+  assert(r.key && r.lines.some(l => /固定/.test(l) && /\d+コマ/.test(l)), '固定コマの原因が数で出ない: ' + JSON.stringify(r));
+  if (r.fb) assert(r.fb.some(l => /1時間目 \d+回のうち \d+回が固定/.test(l)), '1時間目の枠の数が出ない: ' + JSON.stringify(r.fb));
+  assert(r.forcedCause, '案が点数を大きく悪くする時に原因が付かない');
+  // 「もしも」を、原因の固定コマを選んだ状態で開ける
+  await pg.evaluate((k) => openWhatIf(k), r.key); await pg.waitForSelector('#wi-target');
+  const chosen = await pg.evaluate((k) => { const T = whatIfTargets(); return T[+document.getElementById('wi-target').value].key === k; }, r.key);
+  assert(chosen, '「もしも」で原因の固定コマが選ばれていない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);
