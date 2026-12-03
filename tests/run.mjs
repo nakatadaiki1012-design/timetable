@@ -680,6 +680,27 @@ await test('解けない原因を数で示す: 先生の固定コマ・出勤で
   await pg.close2();
 });
 
+await test('🔁 一から組み直す: 違反0・はじめに置いてあったコマは全部置き直し、はじめから在庫のコマは置かず、前の版をスナップショットに残す', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    const stock0 = Object.keys(state.items).filter(id => !state.placements[id]?.day);
+    const placed0 = Object.keys(state.items).length - stock0.length;
+    const fixedNonBlock = Object.keys(state.items).filter(id => isFixedSubjectItem(state.items[id]) && !/体育/.test(state.items[id].subj) && state.placements[id]?.day).map(id => id + state.placements[id].day + state.placements[id].period).join();
+    const res = await rebuildFromScratch({ minutes: 0.2, reblock: true, fillMs: 12000 });
+    let v = 0, n = 0; for (const id in state.items) { const q = state.placements[id]; if (q && q.day) { n++; v += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } }
+    const fx2 = Object.keys(state.items).filter(id => isFixedSubjectItem(state.items[id]) && !/体育/.test(state.items[id].subj) && state.placements[id]?.day).map(id => id + state.placements[id].day + state.placements[id].period).join();
+    return { placed0, n, v, stock0Kept: stock0.every(id => !state.placements[id]?.day), fixedSame: fx2 === fixedNonBlock, snap: state.snapshots.some(s => /組み直す前/.test(s.name)), b: res.beforeScore, a: res.afterScore };
+  });
+  assert(r.v === 0, '違反がある: ' + r.v);
+  assert(r.n === r.placed0, `はじめに置いてあったコマが全部置かれていない ${r.placed0}→${r.n}`);
+  assert(r.stock0Kept, 'はじめから在庫のコマが置かれた');
+  assert(r.fixedSame, '固定のコマ（体育以外）が動いた');
+  assert(r.snap && r.a < r.b, `スナップショットが無い／点数が下がらない ${r.b}→${r.a}`);
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await test('データ登録→作成画面へ戻しても配置が残る', async () => {
   const pg = await openApp();
   const before = await counts(pg);
