@@ -22,7 +22,7 @@
     }
     const out = [];
     for (const g of Object.keys(byGrade).sort()) {
-      const members = Object.entries(byGrade[g]).sort((a, b) => a[0].localeCompare(b[0], 'ja')).map(([k, ids]) => ({ key: k, label: k.split('|')[0] + '（' + k.split('|')[1] + '）', ids }));
+      const members = Object.entries(byGrade[g]).sort((a, b) => a[0].localeCompare(b[0], 'ja')).map(([k, ids]) => { const subj = k.split('|')[0], cls = k.split('|')[1]; const sh = subj.replace(/^[0-9０-９]+\s*年?\s*/, '').replace(new RegExp(_normName(keyword)), '') || cls.split(',').map(c => c.split('-')[1] || c).join(''); return { key: k, label: subj + '（' + cls + '）', short: sh || subj, ids }; });
       const ns = [...new Set(members.map(m => m.ids.length))];
       out.push({ grade: g, members, n: Math.min(...members.map(m => m.ids.length)), ok: members.length >= 2 && ns.length === 1, why: members.length < 2 ? 'グループが1つだけ' : ns.length > 1 ? `週の回数がそろっていません（${members.map(m => m.ids.length).join('・')}）` : '' });
     }
@@ -53,14 +53,18 @@
     const soloOk = (id, s) => { if (!E.staticSlots(id)[s]) return false; const cf = E.conflicts(id, s); if (!cf) return false; for (const o of cf) if (!allSet.has(o) && !canBump(o)) return false; return true; };
     const G = groups.map(g => {
       const k = g.members.length, n = g.n; const opts2 = [];
+      const reverse = g.reverse !== false, lunchOk = g.lunchOk !== false;
       for (const ds of combos(days, n)) for (const flip of [false, true]) {
         const per = ds.map((d, j) => {
-          const rev = (j % 2 === 1) !== flip; const order = rev ? [...Array(k).keys()].reverse() : [...Array(k).keys()];
+          // 日ごとに逆にしない設定なら、どの日も同じ向き
+          const rev = reverse ? ((j % 2 === 1) !== flip) : flip; const order = rev ? [...Array(k).keys()].reverse() : [...Array(k).keys()];
           const out = [];
           for (let st = 1; st + k - 1 <= maxPeriod(d); st++) {
             const ms = order.map((o, i) => ({ id: g.members[o].ids[j], s: E.slotOf[d + '|' + (st + i)] }));
             if (ms.some(m => m.s == null)) continue;
-            if (ms.every(m => soloOk(m.id, m.s))) out.push({ ms, lunch: LUNCH && st <= LUNCH && st + k - 1 > LUNCH ? 1 : 0 });
+            const lunch = LUNCH && st <= LUNCH && st + k - 1 > LUNCH ? 1 : 0;
+            if (lunch && !lunchOk) continue; // 昼休みをまたがない設定
+            if (ms.every(m => soloOk(m.id, m.s))) out.push({ ms, lunch, p1: st === 1 ? 1 : 0, st, order });
           }
           return out;
         });
@@ -70,22 +74,22 @@
     });
     const impossible = G.filter(x => !x.opts.length).map(x => x.g.grade + '年');
     if (impossible.length) return { ok: false, reason: `${impossible.join('・')}：ほかのコマや固定コマとぶつからない、続いた時限の並べ方がありません` };
-    const LP = opts.lunchPenalty ?? 60;
+    const LP = opts.lunchPenalty ?? 60, P1W = opts.firstPeriodPenalty ?? 15; // 1時間目を使うと、ほかの授業の1時間目が減る
     // 候補を探す: 外すコマが少ない順、同じなら点数（ルールの点数＋昼休みまたぎ）が小さい順に、上位を残す
     const searchMs = budget * 0.6; const top = []; const TOPN = 8;
     let tried = 0, valid = 0;
     while (performance.now() - t0 < searchMs && !stop()) {
       tried++;
-      const m0 = E.mark(); let ok = true, lunch = 0; const bumped = new Set();
+      const m0 = E.mark(); let ok = true, lunch = 0, p1 = 0; const bumped = new Set(); const plan = [];
       for (const x of G) {
         const per = x.opts[Math.floor(Math.random() * x.opts.length)];
-        for (const a of per) { const c = a[Math.floor(Math.random() * a.length)]; lunch += c.lunch;
+        for (const a of per) { const c = a[Math.floor(Math.random() * a.length)]; lunch += c.lunch; p1 += c.p1; plan.push({ grade: x.g.grade, day: E.slotDay[c.ms[0].s], st: c.st, k: c.ms.length, order: c.order.map(o => x.g.members[o].short) });
           for (const m of c.ms) { const cf = E.conflicts(m.id, m.s); if (!cf) { ok = false; break; } for (const o of cf) { if (!canBump(o)) { ok = false; break; } bumped.add(o); E.move(o, -1); } if (!ok) break; E.move(m.id, m.s); }
           if (!ok) break; }
         if (!ok) break;
       }
-      if (ok) { valid++; const sc = E.cost() + LP * lunch; const key = bumped.size * 100000 + sc; const sig = all.map(id => E.pos[id]).join(',');
-        if ((top.length < TOPN || key < top[top.length - 1].key) && !top.some(t => t.sig === sig)) { top.push({ key, sc, lunch, sig, pos: all.map(id => [id, E.pos[id]]), bumped: [...bumped] }); top.sort((a, b) => a.key - b.key); if (top.length > TOPN) top.pop(); } }
+      if (ok) { valid++; const sc = E.cost() + LP * lunch + P1W * p1; const key = bumped.size * 100000 + sc; const sig = all.map(id => E.pos[id]).join(',');
+        if ((top.length < TOPN || key < top[top.length - 1].key) && !top.some(t => t.sig === sig)) { top.push({ key, sc, lunch, p1, plan: plan.slice(), sig, pos: all.map(id => [id, E.pos[id]]), bumped: [...bumped] }); top.sort((a, b) => a.key - b.key); if (top.length > TOPN) top.pop(); } }
       E.undoTo(m0);
       if (performance.now() - lastYield > 40) { onProgress({ frac: (performance.now() - t0) / budget, tried, valid, best: top[0] && top[0].bumped.length }); await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); }
     }
@@ -112,7 +116,7 @@
     }
     E.undoTo(0);
     if (!chosen) return { ok: false, tried, reason: `並べ方は見つかりましたが、どかしたコマ（${top[0].bumped.length}コマ〜）を全部入れ直せませんでした。先にほかのコマを在庫に戻してから試してください` };
-    return { ok: true, tried, valid, lunch: chosen.cand.lunch, bumped: chosen.cand.bumped.length, moves: chosen.changes, groupIds: all };
+    return { ok: true, tried, valid, lunch: chosen.cand.lunch, p1: chosen.cand.p1, plan: chosen.cand.plan, bumped: chosen.cand.bumped.length, moves: chosen.changes, groupIds: all };
   }
 
   // 連続配置の結果を時間割に入れる。グループのコマはロックし、固定の時間も置いた位置に書き換える。違反が出たら元に戻して false
@@ -130,22 +134,33 @@
     if (v) { for (const id in backup) state.placements[id] = backup[id]; state.settings.fixedSlots = fsBackup; invalidateIndex(); return false; }
     markDirty('blockPlace'); return true;
   }
+  // どの並びになったかの表（学年 × 曜日：「1〜3限 123→456→78」）
+  function blockPlanTable(plan) {
+    const days = DAYS.filter(d => maxPeriod(d) > 0); const grades = [...new Set(plan.map(p => p.grade))].sort();
+    return `<table class="rule-table bp-table"><thead><tr><th>学年</th>${days.map(d => `<th>${DAYJP[d]}</th>`).join('')}</tr></thead><tbody>${grades.map(g => `<tr><td><b>${g}年</b></td>${days.map(d => { const p = plan.find(x => x.grade === g && x.day === d); return `<td>${p ? `<b>${p.st}〜${p.st + p.k - 1}限</b><div class="rule-note">${p.order.map(escapeHtml).join('→')}</div>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  }
   async function openBlockPlacer() {
     const kwSaved = (state.settings.blockKeyword || '体育');
+    const gset = () => (state.settings.blockGradeOpts ||= {}); // 学年ごとの設定 {1:{on, reverse, lunchOk}}
     const render = (kw) => {
       const gs = detectBlockGroups(kw);
-      return gs.length ? gs.map((g, i) => `<label class="bp-g ${g.ok ? '' : 'ng'}"><input type="checkbox" data-g="${i}" ${g.ok ? 'checked' : 'disabled'}><b>${g.grade}年</b> 週${g.n}回 × ${g.members.length}グループ：${g.members.map(m => escapeHtml(m.label)).join(' → ')}${g.why ? `<span class="bp-why">（${escapeHtml(g.why)}）</span>` : ''}</label>`).join('') : '<div class="muted">対象のコマが見つかりません</div>';
+      return gs.length ? gs.map((g, i) => { const o = gset()[g.grade] || {}; return `<div class="bp-g ${g.ok ? '' : 'ng'}"><label><input type="checkbox" data-g="${i}" ${g.ok && o.on !== false ? 'checked' : ''} ${g.ok ? '' : 'disabled'}><b>${g.grade}年</b> 週${g.n}日 × ${g.members.length}グループ：${g.members.map(m => escapeHtml(m.label)).join(' → ')}</label>${g.why ? `<span class="bp-why">（${escapeHtml(g.why)}）</span>` : ''}${g.ok ? `<span class="bp-opt"><label><input type="checkbox" data-rev="${g.grade}" ${o.reverse !== false ? 'checked' : ''}>日ごとに順番を逆にする</label><label><input type="checkbox" data-lunch="${g.grade}" ${o.lunchOk !== false ? 'checked' : ''}>昼休みをまたいでよい</label></span>` : ''}</div>`; }).join('') : '<div class="muted">対象のコマが見つかりません</div>';
     };
     showModalHTML('🏃 グループを連続配置（体育ブロックなど）', `<div class="bp-wrap">
       <div class="bp-note">学年ごとのグループを、同じ日に続けた時限へ置きます。日ごとに順番を逆にします（準備と片付けの当番が入れ替わるように）。<br>ほかのコマ・固定コマとはぶつけず、ルールの点数と昼休みまたぎが一番小さい並べ方を選びます。置いたコマはロックします。</div>
-      <div class="bp-row"><label>科目名のキーワード <input id="bp-kw" value="${escapeAttr(kwSaved)}" style="width:8em"></label><span class="muted small">（「保健」を含む科目は除きます）</span><label>探す時間 <select id="bp-sec"><option>5</option><option selected>10</option><option>30</option></select> 秒</label></div>
+      <div class="bp-row"><label>科目名のキーワード <input id="bp-kw" value="${escapeAttr(kwSaved)}" style="width:8em"></label><span class="muted small">（「保健」を含む科目は除きます）</span><label>探す時間 <select id="bp-sec"><option>5</option><option selected>10</option><option>30</option><option>60</option></select> 秒</label></div>
       <div id="bp-list" class="bp-list">${render(kwSaved)}</div>
-      <div class="bp-row"><button id="bp-run" class="btn primary" type="button">連続配置する</button><span id="bp-msg" class="small"></span></div></div>`, null, '閉じる', null, () => {
+      <div class="bp-row"><button id="bp-run" class="btn primary" type="button">連続配置する</button><span id="bp-msg" class="small"></span></div><div id="bp-result"></div></div>`, null, '閉じる', null, () => {
       const kwEl = document.getElementById('bp-kw'); const list = document.getElementById('bp-list');
       kwEl.oninput = () => { list.innerHTML = render(kwEl.value); };
+      list.addEventListener('change', (ev) => { const t = ev.target; const gs0 = gset();
+        if (t.dataset.g != null) { const g = detectBlockGroups(kwEl.value)[+t.dataset.g]; if (g) (gs0[g.grade] ||= {}).on = t.checked; }
+        if (t.dataset.rev) (gs0[t.dataset.rev] ||= {}).reverse = t.checked;
+        if (t.dataset.lunch) (gs0[t.dataset.lunch] ||= {}).lunchOk = t.checked;
+        markDirty('blockOpts'); });
       document.getElementById('bp-run').onclick = async () => {
         const msg = document.getElementById('bp-msg'); const gs = detectBlockGroups(kwEl.value);
-        const sel = [...list.querySelectorAll('input[data-g]:checked')].map(x => gs[+x.dataset.g]).filter(g => g && g.ok);
+        const sel = [...list.querySelectorAll('input[data-g]:checked')].map(x => gs[+x.dataset.g]).filter(g => g && g.ok).map(g => ({ ...g, reverse: (gset()[g.grade] || {}).reverse !== false, lunchOk: (gset()[g.grade] || {}).lunchOk !== false }));
         if (!sel.length) { msg.textContent = '対象の学年を選んでください'; return; }
         state.settings.blockKeyword = kwEl.value;
         msg.textContent = '探しています…';
@@ -154,7 +169,8 @@
         pushHistory('blockPlace');
         if (!applyBlockPlacement(r)) { msg.textContent = '✖ 確かめたところ違反が出たので取り消しました'; return; }
         markDirty('blockPlace'); rerenderAll(); broadcastState();
-        msg.textContent = `✓ ${sel.map(g => g.grade + '年').join('・')}を連続配置しました（${r.tried}通り試し、どかして入れ直したコマ ${r.bumped}、昼休みまたぎ ${r.lunch}）。置いたコマはロックしました`;
+        msg.textContent = `✓ ${sel.map(g => g.grade + '年').join('・')}を連続配置しました（${r.tried}通り試し、どかして入れ直したコマ ${r.bumped}、昼休みまたぎ ${r.lunch}、1時間目を使った日 ${r.p1}）。置いたコマはロックし、固定の時間にしました`;
+        document.getElementById('bp-result').innerHTML = blockPlanTable(r.plan);
         flash(msg.textContent, 4000);
       };
     });
