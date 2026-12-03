@@ -457,16 +457,26 @@ await test('🏃 連続配置: 学年のグループを同じ日に続けて置�
     const orders = seqs.map(a => a.map(x => x[1]).join(''));
     let v = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) v += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; }
     const locked = g1.members.every(mb => mb.ids.every(id => state.placements[id].locked));
+    // 設定: 日ごとに逆にしない・昼休みをまたがない → どの日も同じ順・昼休みの前後に分かれない
+    for (const id of res.groupIds) state.placements[id] = null; invalidateIndex();
+    const res2 = await placeBlockGroups([{ ...g1, reverse: false, lunchOk: false }], { budgetMs: 3000 });
+    let sameOrder = null, noLunch = null, table = '';
+    if (res2.ok) { applyBlockPlacement(res2); const bd = {}; g1.members.forEach((mb, i) => mb.ids.forEach(id => { const q = state.placements[id]; (bd[q.day] ||= []).push([q.period, i]); }));
+      const os = Object.values(bd).map(a => a.sort((x, y) => x[0] - y[0]).map(x => x[1]).join('')); sameOrder = os.every(o => o === os[0]);
+      const L = Number(state.settings.lunchAfter || 0); noLunch = Object.values(bd).every(a => !(a[0][0] <= L && a[a.length - 1][0] > L));
+      table = blockPlanTable(res2.plan); }
     // 3学年とも同じ体育館だと、続けた時限の枠が足りない → 理由が出る
     for (const id of res.groupIds) state.placements[id] = null; invalidateIndex();
     const all = await placeBlockGroups(gs.filter(g => g.ok), { budgetMs: 1500 });
-    return { k: g1.members.length, days: seqs.length, consecutive, orders, v, locked, allOk: all.ok, reason: all.reason || '' };
+    return { k: g1.members.length, days: seqs.length, consecutive, orders, v, locked, allOk: all.ok, reason: all.reason || '', ok2: res2.ok, sameOrder, noLunch, table };
   });
   assert(!r.err, r.err);
   assert(r.consecutive && r.days >= 2, '続けた時限になっていない: ' + JSON.stringify(r));
   assert(r.orders[0] === [...r.orders[1]].reverse().join(''), '日ごとに順番が逆になっていない: ' + JSON.stringify(r.orders));
   assert(r.v === 0 && r.locked, '違反がある／ロックされていない');
   assert(!r.allOk && /見つかりません|入れ直せません/.test(r.reason), '無理な時に理由が出ない: ' + r.reason);
+  assert(r.ok2 && r.sameOrder && r.noLunch, '設定（日ごとに逆にしない・昼休みをまたがない）が効かない: ' + JSON.stringify([r.ok2, r.sameOrder, r.noLunch]));
+  assert(/限<\/b>/.test(r.table), '並びの表が出ない');
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });
