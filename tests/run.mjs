@@ -1189,6 +1189,27 @@ await test('色分け: 同じ教科は近い色・別の教科は離れた色・
 });
 
 
+await test('チェック表（Excel）: 5つのシートができ、問題のマスに色が付き、版の比較の数がルールの点数と合う', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const wb = buildCheckWorkbook(); const sc = ruleScore(state.placements, true);
+    const T = wb.Sheets['先生一覧'], V = wb.Sheets['版の比較'];
+    const fills = Object.keys(T).filter(k => k[0] !== '!' && T[k].s && T[k].s.fill).length;
+    const vrows = XLSX.utils.sheet_to_json(V, { header: 1 });
+    const tot = vrows.find(x => x[0] === '合計点');
+    const r4 = vrows.find(x => x[0] === '4連続');
+    return { names: wb.SheetNames, fills, tot: tot && tot[1], total: sc.total, r4: r4 && r4[1], r4c: sc.rules.r4.count, bytes: XLSX.write(wb, { type: 'array', bookType: 'xlsx' }).byteLength };
+  });
+  assert(['先生一覧', 'クラス一覧', '授業ごとの偏り', '版の比較', '凡例'].every(n => r.names.includes(n)), 'シートが足りない: ' + r.names);
+  assert(r.fills > 50, '色の付いたマスが少ない: ' + r.fills);
+  assert(r.tot === r.total && r.r4 === r.r4c, '版の比較の数が合わない: ' + JSON.stringify(r));
+  assert(r.bytes > 5000, 'ファイルが書けない');
+  const [dl] = await Promise.all([pg.waitForEvent('download'), pg.evaluate(() => exportCheckExcel())]);
+  const buf = fs.readFileSync(await dl.path()); assert(buf.length > 5000 && buf[0] === 0x50 && buf[1] === 0x4b, 'ダウンロードしたファイルが Excel になっていない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
