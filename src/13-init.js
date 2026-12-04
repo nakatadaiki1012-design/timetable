@@ -1087,6 +1087,14 @@
     $('#btn-export-class-sheets-xlsx')?.addEventListener('click', () => exportClassSheetsXLSX());
     $('#btn-export-teacher-sheets-xlsx')?.addEventListener('click', () => exportTeacherSheetsXLSX());
     $('#btn-export-check-xlsx')?.addEventListener('click', () => exportCheckExcel());
+    // 時間割のコマを在庫の欄へドラッグすると在庫に戻す（在庫どうしのドラッグは何もしない）
+    { const sp = $('#stock-panel'); if (sp) {
+      const dragId = (ev) => { try { return ev.dataTransfer.getData('text/plain') || ev.dataTransfer.getData('id') || window._currentDragId; } catch (e) { return window._currentDragId; } };
+      const placed = (id) => id && state.placements[id] && state.placements[id].day;
+      sp.addEventListener('dragover', (ev) => { const id = window._currentDragId; if (!id || placed(id)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; sp.classList.add('stock-drop-over'); } }, true);
+      sp.addEventListener('dragleave', (ev) => { if (!sp.contains(ev.relatedTarget)) sp.classList.remove('stock-drop-over'); }, true);
+      sp.addEventListener('drop', (ev) => { sp.classList.remove('stock-drop-over'); const id = dragId(ev); if (!placed(id)) return; ev.preventDefault(); ev.stopPropagation(); toStock(id); try { clearValidSlots(); } catch (e) { } if (!(state.placements[id] && state.placements[id].day)) flash('在庫に戻しました'); }, true);
+    } }
     $('#print-page-orient')?.addEventListener('change', renderPrint);
     $('#btn-print-overview')?.addEventListener('click', () => { try { showPrintOverview(); } catch (e) { console.error(e); flash('プレビュー生成でエラー'); } });
     $('#print-type').onchange = renderPrint;

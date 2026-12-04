@@ -1210,6 +1210,23 @@ await test('チェック表（Excel）: 5つのシートができ、問題のマ
   await pg.close2();
 });
 
+await test('在庫へドラッグ: 置いてあるコマを在庫の欄に落とすと在庫に戻り、ロック中は戻らない', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(500);
+  const id = await pg.evaluate(() => Object.keys(state.placements).find(k => state.placements[k] && state.placements[k].day && !state.placements[k].locked && document.querySelector(`#grid [data-id="${k}"]`)));
+  assert(id, '置いてあるコマが見つからない');
+  await pg.locator(`#grid [data-id="${id}"]`).first().dragTo(pg.locator('#stock-list'));
+  await pg.waitForTimeout(300);
+  assert(await pg.evaluate((id) => !(state.placements[id] && state.placements[id].day), id), 'ドラッグしても在庫に戻らない');
+  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(300);
+  assert(await pg.evaluate((id) => !!(state.placements[id] && state.placements[id].day), id), '元に戻すで戻らない');
+  await pg.evaluate((id) => { state.placements[id].locked = true; }, id);
+  await pg.evaluate((id) => { const dt = new DataTransfer(); dt.setData('text/plain', id); document.getElementById('stock-panel').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); }, id);
+  assert(await pg.evaluate((id) => !!(state.placements[id] && state.placements[id].day), id), 'ロック中のコマが在庫に戻った');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
