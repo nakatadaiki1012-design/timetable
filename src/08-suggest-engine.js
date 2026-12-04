@@ -238,6 +238,8 @@
     for (const k in after) if ((before[k] || []).sort().join() !== after[k].sort().join()) return false;
     return true;
   }
+  // 「数学Ⅰ(1-2) 月2→水4」
+  function sugMoveLabel(m) { const o = state.items[m.id]; const sc = state.subjectCfg[o?.subjKey] || {}; return `${sc.abbr || o?.subj || m.id}(${(o?.cls || []).join(',')}) ${m.fromDay ? DAYJP[m.fromDay] + m.fromPeriod : '在庫'}→${DAYJP[m.day]}${m.period}`; }
   async function chainSuggestions(id, opts = {}) {
     // 見つからなければ、時間の残りで探し方を広げてやり直す（ビームを広く・深く・ぶつかるコマを多めに・一度動かしたコマも動かす）
     const budget = opts.budgetMs ?? 2500; const t0 = performance.now();
@@ -276,7 +278,7 @@
       const gr = gradeSuggestion(r.moves, before);
       return {
         grade: gr, mark: gr.mark, moveCount: r.moves.length,
-        title: `${gr.mark} ${r.moves.length}コマ動かす: ${DAYJP[me.day]}${me.period}限へ（合計 ${gr.delta > 0 ? '+' : ''}${gr.delta}点）`,
+        title: `${gr.mark} ${r.moves.length}コマ動かす：${[me, ...others].slice(0, 3).map(sugMoveLabel).join('、')}${r.moves.length > 3 ? ' …' : ''}　合計 ${gr.delta > 0 ? '+' : gr.delta < 0 ? '−' : '±'}${Math.abs(gr.delta)}点`,
         score: Math.max(10, 96 - others.length * 4 - Math.max(-8, Math.min(20, Math.round(r.g / 25)))),
         reason: [others.length ? `${others.length}コマを動かすと全員が収まります（在庫に出るコマなし）` : 'そのまま置けます', ...(desc ? [desc] : []),
           gr.delta < 0 ? `👍 ルールの点数が ${-gr.delta} 点良くなります` : gr.delta > 0 ? `△ ルールの点数が ${gr.delta} 点増えます` : 'ルールの点数は変わりません', ...(sugDiffText(gr.diff) ? [sugDiffText(gr.diff)] : [])],

@@ -1258,6 +1258,22 @@ await test('提案の ◎○△✕: 案はすべて違反0・固定を守る・�
   await pg.close2();
 });
 
+await test('提案の一覧: ⭐おすすめに ◎○△✕ と「○コマ動かす」が先頭に出て、印→動かす数→点数の順・8案まで', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const id = await pg.evaluate(() => Object.keys(state.items).filter(x => state.placements[x] && state.placements[x].day && !state.placements[x].locked && !isFixedSubjectItem(state.items[x]))[20]);
+  await pg.evaluate((id) => { openPropSuggestions._chainCount = 0; openPropSuggestions(id); }, id);
+  await pg.waitForFunction(() => openPropSuggestions._chainCount > 0, null, { timeout: 15000 }); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(() => [...document.querySelectorAll('#sug-popup-overlay .sug-best-row')].map(e => e.textContent.trim()));
+  assert(r.length >= 1 && r.length <= 9, '案の数: ' + r.length);
+  const main = r.filter(t => !/元の場所/.test(t));
+  assert(main.every(t => /^[◎○△✕]\s*\d+コマ動かす：.+合計/.test(t)), '見出しの形が違う: ' + JSON.stringify(main));
+  const rk = main.map(t => '◎○△✕'.indexOf(t[0]));
+  assert(rk.every((x, i) => !i || rk[i - 1] <= x), '印の順に並んでいない: ' + rk);
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

@@ -1158,6 +1158,7 @@
     if (__openToken !== openPropSuggestions._token || overlay.style.display === 'none') return; // 計算前に閉じた/別のコマを開いた
     let pack = null; try { pack = computeSuggestionPack(id); } catch (e) { console.error('computeSuggestionPack', e); showModal('エラー', '提案の計算でエラー: ' + e.message); return; }
     const tabs = [
+      { k: 'best', label: '⭐ おすすめ' },
       { k: 'empty', label: '🟢 空き枠' },
       { k: 'swap', label: '🔄 入替' },
       { k: 'cycle', label: '🔺 回転' },
@@ -1168,13 +1169,13 @@
     ];
     let cur = pack._tab || 'empty';
     if (!pack[cur] || !pack[cur].length) cur = (tabs.find(t => pack[t.k]?.length)?.k) || 'empty';
-    pack._tab = cur; try { ['empty', 'swap', 'cycle', 'linked', 'lookahead', 'lns', 'force'].forEach(k => { if (!Array.isArray(pack[k])) pack[k] = []; }); } catch (e) { }
+    pack._tab = cur; try { ['best', 'empty', 'swap', 'cycle', 'linked', 'lookahead', 'lns', 'force'].forEach(k => { if (!Array.isArray(pack[k])) pack[k] = []; }); } catch (e) { }
     if (pack.empty.length === 0) { try { pack.empty = computeEmptySuggestions(id) || []; } catch (e) { } }
     if (pack.force.length === 0) { try { pack.force = computeForceSuggestions(id) || []; } catch (e) { } }
     function render() {
       // v63.2: 全タブ横断でスロット(day,period)ごとにベスト提案をマッピング
       const allSugs = [];
-      ['empty', 'swap', 'cycle', 'linked', 'lookahead', 'lns', 'force'].forEach(k => {
+      ['best', 'empty', 'swap', 'cycle', 'linked', 'lookahead', 'lns', 'force'].forEach(k => {
         (pack[k] || []).forEach(s => { if (s && s.moves && s.moves.length) allSugs.push(s); });
       });
 
@@ -1189,7 +1190,7 @@
       }
       // 各スロット内でスコア降順にソートしベストを設定
       for (const k of Object.keys(slotMap)) {
-        slotMap[k].sugs.sort((a, b) => (b.score || 0) - (a.score || 0));
+        slotMap[k].sugs.sort((a, b) => (a.grade ? a.grade.rank : 9) - (b.grade ? b.grade.rank : 9) || (b.score || 0) - (a.score || 0));
         slotMap[k].best = slotMap[k].sugs[0];
       }
 
@@ -1260,6 +1261,11 @@
         </div>
       `;
 
+      // ── おすすめの一覧（◎○△✕ → 動かす数 → 点数の順。在庫から入れる時の「元の場所に戻す」は最後）
+      const bestList = pack.best || [];
+      const bestListHtml = bestList.length ? `<div class="sug-best-list"><div class="sug-best-head">⭐ おすすめの案（クリックで手順を表示）</div>${bestList.map((s, i) => { const me = s.moves.find(m => m.id === id); const on = me && selKey === `${me.day}-${me.period}` && selSug === s; return `<div class="sug-best-row js-best${on ? ' on' : ''}" data-i="${i}"><span class="sug-mark sug-mark-${s.mark ? '◎○△✕'.indexOf(s.mark) : 0}">${s.mark || '↩'}</span><span class="sug-best-title">${escapeHtml(s.mark ? s.title.slice(s.mark.length).trim() : s.title)}</span></div>`; }).join('')}</div>`
+        : (pack._chainPending ? '<div class="sug-best-list"><div class="sug-best-head">🔍 おすすめの案を探しています…</div></div>' : '');
+
       // ── 選択中提案の詳細パネル ──
       let detailHtml = '';
       if (selSug) {
@@ -1320,6 +1326,7 @@
         </div>
         <div class="sug-hint" style="color:#94a3b8;font-size:11px">◎そのまま置ける　〇入れ替え1回　△数コマ動かせば全員収まる（数字＝動かすコマ数）　×入れない ｜ マスを押すと手順を表示</div>
       </div>
+      ${bestListHtml}
       ${matrixHtml}
       ${detailHtml}
       <div style="text-align:right;padding:4px 8px">
@@ -1328,6 +1335,10 @@
     `;
 
       // ── イベントバインド ──
+      sugBox.querySelectorAll('.js-best').forEach(row => {
+        row.onclick = () => { const s = bestList[+row.dataset.i]; const me = s && s.moves.find(m => m.id === id); if (!me) return;
+          const k = `${me.day}-${me.period}`; pack._selDay = me.day; pack._selPer = me.period; pack._selIdx = Math.max(0, (slotMap[k] ? slotMap[k].sugs : []).indexOf(s)); render(); };
+      });
       // マトリクスセルクリック（シングル: スロット選択、ダブル: ベスト提案を即採用）
       sugBox.querySelectorAll('.js-matrix-cell').forEach(cell => {
         cell.onclick = () => {
@@ -1343,7 +1354,7 @@
           const key = `${day}-${per}`;
           // slotMap は render() のスコープ外なので再計算
           const allSugsD = [];
-          ['empty', 'swap', 'cycle', 'linked', 'lookahead', 'lns', 'force'].forEach(k => {
+          ['best', 'empty', 'swap', 'cycle', 'linked', 'lookahead', 'lns', 'force'].forEach(k => {
             (pack[k] || []).forEach(s => { if (s && s.moves && s.moves.length) allSugsD.push(s); });
           });
           const sugsForSlot = allSugsD.filter(sg => {
@@ -1402,7 +1413,7 @@
             if (myToken !== openPropSuggestions._token || !document.body.contains(btnDeep)) return; // 閉じた/別のコマを開いた
           }
           // 長考の前から「収まる案」があったマス（強制以外のどれかの案があるマス）
-          const before = new Set(['empty', 'swap', 'cycle', 'linked', 'lookahead', 'lns'].flatMap(k => pack[k] || []).filter(s => (s.score || 0) >= 0).map(s => { const m = (s.moves || []).find(m => m.id === id); return m ? m.day + '-' + m.period : ''; }));
+          const before = new Set(['best', 'empty', 'swap', 'cycle', 'linked', 'lookahead', 'lns'].flatMap(k => pack[k] || []).filter(s => (s.score || 0) >= 0).map(s => { const m = (s.moves || []).find(m => m.id === id); return m ? m.day + '-' + m.period : ''; }));
           pack.linked = (pack.linked || []).filter(s => !s.isFit);
           let newCells = 0;
           for (const sg of job.suggestions()) {
@@ -1475,13 +1486,15 @@
     // 在庫のコマにも、配置済みのコマ（ロックしていないもの）にも使う
     if (!(state.placements[id] && state.placements[id].locked) && typeof chainSuggestions === 'function') {
       try {
+        pack._chainPending = true; render();
         const chain = await chainSuggestions(id, { budgetMs: window.__SUG_DEEP ? 6000 : 2500 });
+        pack._chainPending = false; if (!chain.length && __openToken === openPropSuggestions._token) render();
         if (__openToken !== openPropSuggestions._token || overlay.style.display === 'none') return;
         openPropSuggestions._chainCount = chain.length; // 確認用（テストで使う）
         if (chain.length) {
           const seen = new Set(chain.map(c => movesKey(c.moves)));
           pack.linked = chain.concat((pack.linked || []).filter(x => !seen.has(movesKey(x.moves))));
-          if (!pack.empty.length || pack._tab !== 'empty') pack._tab = 'linked';
+          pack.best = chain; pack._tab = 'best'; // ◎○△✕ の順に並んだ上位の案
           render();
         }
       } catch (e) { console.error('押し出し連鎖の探索', e); }
@@ -1657,13 +1670,14 @@
 
     const isForceStr = isForceItem ? '<span class="sug-type-badge force-badge">⚠ 強制</span>' : '';
     const noStockBadge = s.noStock ? '<span class="sug-type-badge nostk-badge">✓ 在庫不使用</span>' : '';
-    const chainBadge = (s.chainDepth >= 2) ? `<span class="sug-type-badge chain-badge">${s.chainDepth}手連動</span>` : '';
+    const chainBadge = (s.chainDepth >= 2 && !s.mark) ? `<span class="sug-type-badge chain-badge">${s.chainDepth}手連動</span>` : '';
+    const markBadge = s.mark ? `<span class="sug-mark sug-mark-${'◎○△✕'.indexOf(s.mark)}" title="◎そのまま使える ○ほぼ問題なし △引き換えあり ✕おすすめしない">${s.mark}</span>` : '';
 
     return `
     <div class="sug-item${hasViolation ? ' sug-warn' : ''}${isForceItem ? ' sug-force' : ''}" data-moves='${JSON.stringify(moves).replace(/'/g, "&apos;")}'>
       <div class="sug-item-header">
-        <div class="sug-title">${isForceStr}${noStockBadge}${chainBadge}${escapeHtml(title)}${hasViolation ? ' <span class="sug-vbadge">⚠ 違反あり</span>' : ''}</div>
-        ${scoreHTML}
+        <div class="sug-title">${markBadge}${isForceStr}${noStockBadge}${chainBadge}${escapeHtml(title)}${hasViolation ? ' <span class="sug-vbadge">⚠ 違反あり</span>' : ''}</div>
+        ${s.mark ? '' : scoreHTML}
       </div>
       <div class="mdc-wrap">${descLines}</div>
       ${reasonStr ? `<div class="sug-reason">${escapeHtml(reasonStr)}</div>` : ''}
