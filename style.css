@@ -7479,3 +7479,4 @@ body.improving #grid, body.improving .stock, body.improving #stock-list { pointe
 .ps-cause { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 10px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
 .ps-cause button { align-self: flex-start; margin-top: 4px; }
 .bp-opt { display: inline-flex; gap: 10px; margin-left: 10px; font-size: 12px; color: #475569; } .bp-table td { vertical-align: top; }
+#stock-panel.stock-drop-over { outline: 3px dashed #2563eb; outline-offset: -3px; background: #eff6ff; }
