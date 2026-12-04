@@ -53,3 +53,25 @@ export async function runBench(pg, { ks = [1, 3, 5], trials = 6, methods = ['今
   }, { ks, trials, methods, budgetMs, shuffle });
 }
 
+
+/* 完成した時間割から、固定科目以外の置いてあるコマを n 個選び、1つずつ「別の時間へ動かす提案」を出す（PROMPT_suggest2）
+   記録: 案が0件のコマ・一番良い案の ◎○△✕・動かす数の平均・時間。plain=true は以前の探し方 */
+export async function runPick(pg, { n = 30, budgetMs = 2500, plain = false, seed = 4242 } = {}) {
+  return pg.evaluate(async ({ n, budgetMs, plain, seed }) => {
+    let sd = seed; const rnd = () => (sd = (sd * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const cand = Object.keys(state.items).filter(id => state.placements[id] && state.placements[id].day && !state.placements[id].locked && !isFixedSubjectItem(state.items[id]) && !isMeetingItem(state.items[id]));
+    const pick = []; while (pick.length < Math.min(n, cand.length)) { const id = cand[Math.floor(rnd() * cand.length)]; if (!pick.includes(id)) pick.push(id); }
+    const before = sugRuleCounts(); const r = { zero: 0, marks: { '◎': 0, '○': 0, '△': 0, '✕': 0 }, moves: 0, has: 0, ms: 0, count: 0, viol: 0 };
+    for (const id of pick) {
+      const t0 = performance.now(); const sugs = (await chainSuggestions(id, { budgetMs, plain, lookahead: false })).filter(s => !s.isBackToOrigin);
+      r.ms += performance.now() - t0; r.count += sugs.length;
+      if (!sugs.length) { r.zero++; continue; }
+      const gs = sugs.map(s => ({ s, g: s.grade || gradeSuggestion(s.moves, before) })).sort((a, b) => a.g.rank - b.g.rank || a.g.n - b.g.n || a.g.delta - b.g.delta);
+      const b = gs[0]; r.marks[b.g.mark]++; r.moves += b.g.n; r.has++;
+      const P = sugPlacementsAfter(b.s.moves); const keep = state.placements; state.placements = P; invalidateIndex();
+      for (const m of b.s.moves) r.viol += (validatePlacement(m.id, m.day, m.period, 'safe', null).blocks || []).length;
+      state.placements = keep; invalidateIndex();
+    }
+    return { 方法: plain ? '前の提案' : '新しい提案', コマ: pick.length, 案0件: r.zero, '◎': r.marks['◎'], '○': r.marks['○'], '△': r.marks['△'], '✕': r.marks['✕'], 案の数平均: +(r.count / pick.length).toFixed(1), 動かす数平均: r.has ? +(r.moves / r.has).toFixed(1) : null, '時間s': +(r.ms / pick.length / 1000).toFixed(2), 違反: r.viol };
+  }, { n, budgetMs, plain, seed });
+}

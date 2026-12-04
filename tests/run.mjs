@@ -1227,6 +1227,37 @@ await test('在庫へドラッグ: 置いてあるコマを在庫の欄に落と
   await pg.close2();
 });
 
+await test('提案の ◎○△✕: 案はすべて違反0・固定を守る・印は適用した時の点数と動かす数に合う・◎は点数を上げない・何も変わらない案なし', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(async () => {
+    const out = [];
+    const ids = Object.keys(state.items).filter(id => state.placements[id] && state.placements[id].day && !state.placements[id].locked && !isFixedSubjectItem(state.items[id]) && !isMeetingItem(state.items[id])).slice(0, 40).filter((_, i) => i % 8 === 0);
+    for (const id of ids) {
+      const sugs = await chainSuggestions(id, { budgetMs: 800, lookahead: false });
+      for (const s of sugs) {
+        if (s.isBackToOrigin) continue;
+        const keep = state.placements; const before = ruleScore();
+        state.placements = sugPlacementsAfter(s.moves); invalidateIndex();
+        let bad = 0; for (const m of s.moves) bad += (validatePlacement(m.id, m.day, m.period, 'safe', null).blocks || []).length;
+        const fixedMoved = s.moves.some(m => m.id !== id && (isFixedSubjectItem(state.items[m.id]) || (keep[m.id] && keep[m.id].locked)));
+        const d = Math.round((ruleScore() - before) * 10) / 10;
+        state.placements = keep; invalidateIndex();
+        out.push({ id, mark: s.mark, n: s.moveCount, moves: s.moves.length, d, gd: s.grade.delta, bad, fixedMoved, noChange: sugIsNoChange(s.moves, id, null) });
+      }
+    }
+    return out;
+  });
+  assert(r.length >= 5, '案が少ない: ' + r.length);
+  for (const x of r) {
+    assert(!x.bad && !x.fixedMoved, '違反か固定を動かす案: ' + JSON.stringify(x));
+    assert(x.n === x.moves && Math.abs(x.d - x.gd) < 0.11, '印の数が合わない: ' + JSON.stringify(x));
+    if (x.mark === '◎') assert(x.d <= 0, '◎なのに点数が上がる: ' + JSON.stringify(x));
+    assert(!x.noChange, '何も変わらない案: ' + JSON.stringify(x));
+  }
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

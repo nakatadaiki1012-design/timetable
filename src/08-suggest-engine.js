@@ -243,14 +243,19 @@
     const budget = opts.budgetMs ?? 2500; const t0 = performance.now();
     const stages = [{ beam: 80, maxDepth: 10, maxConflicts: 3 }, { beam: 200, maxDepth: 12, maxConflicts: 4, allowRemove: true, floatW: 400, gScale: 0.2 }, { beam: 400, maxDepth: 16, maxConflicts: 6, allowRemove: true, floatW: 2000, gScale: 0.02 }];
     let res = [];
+    const plain = !!opts.plain; // plain: 以前の探し方だけ（比べる用）
+    const lockFixed = opts.lockFixed ?? !plain; // 固定科目はどの段階でも動かさない
     for (const st of stages) {
-      const left = budget - (performance.now() - t0); if (left < 150) break;
-      res = await sugChainSearch(id, { ...opts, ...st, budgetMs: left, maxResults: (opts.maxResults ?? 8) + 8 });
+      const left = (plain ? budget : budget * 0.4) - (performance.now() - t0); if (left < 150) break;
+      res = await sugChainSearch(id, { ...opts, ...st, lockFixed, budgetMs: left, maxResults: (opts.maxResults ?? 8) + 8 });
       if (res.length) break;
     }
+    // 粘る探し方と整え（残りの時間を使い切る）
+    if (!plain) { const left = budget - (performance.now() - t0); if (left > 100) { const st = res.stats; res = await sugEnrich(id, res, { budgetMs: left, slotOk: opts.slotOk }); res.stats = { ...(st || {}), ...res.stats }; } }
+    const before = sugRuleCounts();
     const it = state.items[id];
     const origin = sugOriginOf(id); const backToOrigin = [];
-    const out = res.map(r => {
+    const sorted = res.map(r => {
       // 最後にもう一度、今までの判定（validatePlacement）で確かめる
       const backup = {}; for (const m of r.moves) backup[m.id] = state.placements[m.id];
       for (const m of r.moves) state.placements[m.id] = null;
@@ -268,14 +273,29 @@
       }
       const others = r.moves.filter(m => m.id !== id);
       const desc = others.map(m => { const o = state.items[m.id]; const sc = state.subjectCfg[o?.subjKey] || {}; return `${(sc.abbr || o?.subj || m.id)}[${(o?.cls || []).join(',')}] ${m.fromDay ? DAYJP[m.fromDay] + m.fromPeriod : '在庫'}→${DAYJP[m.day]}${m.period}`; }).join(' → ');
+      const gr = gradeSuggestion(r.moves, before);
       return {
-        title: `${others.length ? (others.length + 1) + '手連鎖' : '直接'}: ${DAYJP[me.day]}${me.period}限へ`,
+        grade: gr, mark: gr.mark, moveCount: r.moves.length,
+        title: `${gr.mark} ${r.moves.length}コマ動かす: ${DAYJP[me.day]}${me.period}限へ（合計 ${gr.delta > 0 ? '+' : ''}${gr.delta}点）`,
         score: Math.max(10, 96 - others.length * 4 - Math.max(-8, Math.min(20, Math.round(r.g / 25)))),
         reason: [others.length ? `${others.length}コマを動かすと全員が収まります（在庫に出るコマなし）` : 'そのまま置けます', ...(desc ? [desc] : []),
-          r.g < 0 ? `👍 ルールの点数が ${-r.g} 点良くなります` : r.g > 0 ? `△ ルールの点数が ${r.g} 点増えます` : 'ルールの点数は変わりません'],
-        moves: r.moves, noStock: true, chainDepth: others.length, isChain: true, deltaScore: r.g,
+          gr.delta < 0 ? `👍 ルールの点数が ${-gr.delta} 点良くなります` : gr.delta > 0 ? `△ ルールの点数が ${gr.delta} 点増えます` : 'ルールの点数は変わりません', ...(sugDiffText(gr.diff) ? [sugDiffText(gr.diff)] : [])],
+        moves: r.moves, noStock: true, chainDepth: others.length, isChain: true, deltaScore: gr.delta,
       };
-    }).filter(Boolean).slice(0, opts.maxResults ?? 8).concat(backToOrigin.slice(0, 1));
+    }).filter(Boolean);
+    // 並べ方: 印 → 動かす数 → 点数。同じ曜日ばかりにならないよう、1つの曜日は2案までを先に
+    sorted.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
+    const want = opts.maxResults ?? 8, perDay = {}, first = [], rest = [];
+    for (const s of sorted) { const d = s.moves.find(m => m.id === id).day; if ((perDay[d] = (perDay[d] || 0) + 1) <= 2) first.push(s); else rest.push(s); }
+    let picked = first.concat(rest).slice(0, want);
+    picked.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
+    // 先読み: 在庫のほかのコマが入らなくなる案は、印を1段下げる
+    if (!plain && opts.lookahead !== false) for (const s of picked.slice(0, 4)) {
+      const la = await sugLookahead(id, s.moves, 200); s.lookahead = la;
+      if (la.after > la.before && s.grade.rank < 3) { s.grade.rank++; s.grade.mark = s.mark = SUG_MARKS[s.grade.rank]; s.title = s.mark + s.title.slice(1); s.reason.push(`⚠ このあと在庫のコマ ${la.after - la.before} 個が入りにくくなります`); }
+    }
+    picked.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
+    const out = picked.concat(backToOrigin.slice(0, 1));
     out.stats = res.stats;
     return out;
   }

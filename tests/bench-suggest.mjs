@@ -9,7 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from 'playwright-core';
-import { runBench } from './bench-lib.mjs';
+import { runBench, runPick } from './bench-lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIX = path.join(ROOT, 'tests', 'fixtures');
@@ -28,6 +28,12 @@ await pg.goto(`http://127.0.0.1:${server.address().port}/index.html`); await pg.
 await pg.setInputFiles('#project-load-file', process.argv[3] || path.join(FIX, 'sample-project.json')); // 3つ目に別のファイルを渡せる（手元の確認用）
 await pg.waitForSelector('#modal-ok', { state: 'visible' }); await pg.evaluate(() => document.getElementById('modal-ok').click()); await pg.waitForTimeout(800);
 
+if (process.env.BENCH_PICK !== '0') { // 完成した時間割から30コマを選び、別の時間へ動かす提案（◎○△✕）
+  const n = Number(process.env.BENCH_PICK || 30), ms = Number(process.env.BENCH_MS || 2500);
+  console.log(`完成した時間割から ${n} コマを選んで、動かす提案を出す（持ち時間 ${ms / 1000} 秒）`);
+  console.table([await runPick(pg, { n, budgetMs: ms, plain: true }), await runPick(pg, { n, budgetMs: ms })]);
+  if (process.env.BENCH_PICK_ONLY) { await browser.close(); server.close(); process.exit(0); }
+}
 console.log('ふつう（在庫に戻しただけ）'); console.table(await runBench(pg, { trials: TRIALS }));
 console.log('難しい（在庫に戻したあと、ほかのコマを40回動かして空きを埋める）'); console.table(await runBench(pg, { trials: TRIALS, shuffle: 40 }));
 console.log('とても難しい（ほかのコマを150回動かす）'); console.table(await runBench(pg, { trials: TRIALS, shuffle: 150, ks: [3, 5] }));
