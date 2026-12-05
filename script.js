@@ -9737,30 +9737,34 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       }
     }
 
+    const pColor = getItemDisplayColor(id);
     box.innerHTML = `
+    <div class="prop-head" style="border-left:6px solid ${pColor};background:${hexWithAlpha(pColor, 0.1)}">
+      <div class="ph-subj">${escapeHtml(it.subj)}${scfg.dept ? ` <span class="ph-dept">${escapeHtml(scfg.dept)}</span>` : ''}</div>
+      <div class="ph-where ${plc ? '' : 'unplaced'}">${plc ? `${DAYJP[plc.day]}曜 ${plc.period}${it.span === 2 ? '・' + (plc.period + 1) : ''}限` : '未配置（在庫）'}${plc && plc.locked ? ' 🔒' : ''}${it.span === 2 ? ' <span class="ph-tag">2時間続き</span>' : ''}</div>
+      ${it.simul || it.realSubj ? `<div class="ph-tags">${it.simul ? '<span class="real-subj-tag" title="同時展開（相乗り）授業">同時展開</span>' : ''}${it.realSubj ? ` <span class="real-subj-tag" title="開講科目">科目: ${escapeHtml(it.realSubj)}</span>` : ''}</div>` : ''}
+    </div>
     <div class="prop-grid">
-      <label>科目</label><div><strong>${escapeHtml(it.subj)}</strong> <span class="muted small">(${escapeHtml(scfg.dept || '')})</span>${it.simul ? ' <span class="real-subj-tag" title="同時展開（相乗り）授業">同時展開</span>' : ''}${it.realSubj ? ` <span class="real-subj-tag" title="開講科目">科目: ${escapeHtml(it.realSubj)}</span>` : ''}</div>
       <label>クラス</label><div>${escapeHtml(it.cls.join(', '))}</div>
       <label>教員</label><div>${escapeHtml(it.teas.join(', '))}</div>
-      <label>教室</label><div>${escapeHtml(it.rooms.join(', '))}</div>
-      <label>コマ</label><div>${plc ? `${DAYJP[plc.day]} ${plc.period}${it.span === 2 ? '-' + (plc.period + 1) : ''}` : '未配置'}</div>
-      <label>2連</label><div>${it.span === 2 ? 'はい' : 'いいえ'}</div>
-      <label>ロック</label><div>${plc ? (plc.locked ? '🔒 あり' : 'なし') : '—'}</div>
+      ${it.rooms.length ? `<label>教室</label><div>${escapeHtml(it.rooms.join(', '))}</div>` : ''}
     </div>
     ${vioHTML}
     <div class="prop-slots-status">
-      <div class="slot-stat valid-stat"><span class="slot-label">◎ 即配置可</span><span class="slot-count">${validCount}</span></div>
-      <div class="slot-stat swap-stat"><span class="slot-label">○ 交換可</span><span class="slot-count">${swapCount}</span></div>
-      <div class="slot-stat hard-stat"><span class="slot-label">△ 難</span><span class="slot-count">${hardCount}</span></div>
+      <div class="slot-stat valid-stat"><span class="slot-label">◎ そのまま</span><span class="slot-count">${validCount}</span></div>
+      <div class="slot-stat swap-stat"><span class="slot-label">○ 入れ替え</span><span class="slot-count">${swapCount}</span></div>
+      <div class="slot-stat hard-stat"><span class="slot-label">△ 難しい</span><span class="slot-count">${hardCount}</span></div>
     </div>
+    <button class="prop-suggest-btn" id="prop-suggest" title="このコマをどこへ動かせるか、◎○△✕の案を出します（コマのダブルクリックと同じ）">💡 動かす案を見る</button>
     <div class="prop-actions">
       <button class="sec" id="prop-reassign" title="この授業の担当の先生を変えます（配置はそのまま）">👤 担当替え</button>
-      <button class="sec" id="prop-lock">${plc ? (plc.locked ? '🔓 ロック解除' : '🔒 ロック') : '🔒 ロック'}</button>
+      <button class="sec" id="prop-lock">${plc ? (plc.locked ? '🔓 解除' : '🔒 ロック') : '🔒 ロック'}</button>
       <button class="danger" id="prop-stock">📦 在庫へ</button>
     </div>
     <div class="suggest" id="suggest-box"></div>
   `;
     $('#prop-lock').onclick = () => { if (plc) toggleLock(id); else flash('未配置'); };
+    $('#prop-suggest').onclick = () => openPropSuggestions(id);
     $('#prop-reassign').onclick = () => openReassignDialog(id);
     $('#prop-stock').onclick = () => toStock(id);
   }
