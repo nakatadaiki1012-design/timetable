@@ -1388,6 +1388,10 @@ await test('提案の画面: 動く先生の時間割が全員ぶん並び、出
   });
   assert(r.blocks >= 1 && r.want >= 1 && r.got === r.want, '矢印の数が合わない: ' + JSON.stringify(r));
   assert(r.vis === r.blocks, 'スクロールしないと見えない表がある: ' + JSON.stringify(r));
+  // クラスの時間割に切り替えても、矢印が出る
+  await pg.click('.js-grid-kind[data-kind=cls]'); await pg.waitForTimeout(400);
+  const c = await pg.evaluate(() => { const box = document.getElementById('sug-popup-box'); const blocks = [...box.querySelectorAll('.idea-sug-grids .smg-block')]; return { blocks: blocks.length, cls: blocks.every(b => /🏫/.test(b.querySelector('.smg-title').textContent)), want: blocks.reduce((a, b) => a + JSON.parse(b.querySelector('.smg-wrap').dataset.pairs || '[]').length, 0), got: box.querySelectorAll('svg.smg-arrows path[marker-end]').length }; });
+  assert(c.blocks >= 1 && c.cls && c.want >= 1 && c.got === c.want, 'クラスの時間割の矢印: ' + JSON.stringify(c));
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });
