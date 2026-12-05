@@ -1274,6 +1274,39 @@ await test('提案の一覧: ⭐おすすめに ◎○△✕ と「○コマ動�
   await pg.close2();
 });
 
+await test('マスの ◎○△✕: コマを選ぶと仮の印が0.5秒以内・詳しい印は適用した時の点数と合う・クリック2回で適用・1回の元に戻すで戻る', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(500);
+  const id = await pg.evaluate(() => Object.keys(state.items).filter(x => state.placements[x] && state.placements[x].day && !state.placements[x].locked && !isFixedSubjectItem(state.items[x]) && document.querySelector(`#grid [data-id="${x}"]`))[15]);
+  const q = await pg.evaluate((id) => { const t0 = performance.now(); const r = cellQuickPlans(id); return { ms: performance.now() - t0, n: Object.keys(r.plans).length }; }, id);
+  assert(q.ms < 500 && q.n > 0, '仮の印が遅いか0件: ' + JSON.stringify(q));
+  await pg.locator(`#grid [data-id="${id}"]`).first().click();
+  await pg.waitForFunction(() => cellMarksActive() && cellMarksActive().done, null, { timeout: 15000 });
+  const r = await pg.evaluate(() => {
+    const run = cellMarksActive(); const before = ruleScore(); const out = [];
+    for (const k in run.plans) { const pl = run.plans[k]; const keep = state.placements; state.placements = sugPlacementsAfter(pl.moves); invalidateIndex();
+      let bad = 0; for (const m of pl.moves) bad += (validatePlacement(m.id, m.day, m.period, 'safe', null).blocks || []).length;
+      const d = Math.round((ruleScore() - before) * 10) / 10; state.placements = keep; invalidateIndex();
+      out.push({ k, bad, d, gd: pl.grade.delta, n: pl.grade.n, len: pl.moves.length, mark: pl.grade.mark }); }
+    return { out, badges: document.querySelectorAll('#grid .cm-badge').length };
+  });
+  assert(r.badges > 5, '印が少ない: ' + r.badges);
+  for (const x of r.out) { assert(!x.bad, '違反のある案: ' + JSON.stringify(x)); assert(Math.abs(x.d - x.gd) < 0.11 && x.n === x.len, '印と点数が合わない: ' + JSON.stringify(x)); if (x.mark === '◎') assert(x.d <= 0, '◎なのに点数が上がる'); }
+  // ◎か○のマスの印を2回クリック → 適用
+  const k = (r.out.find(x => x.mark === '◎') || r.out.find(x => x.mark === '○') || r.out[0]).k; const [d, p] = k.split('|');
+  const s0 = await pg.evaluate(() => JSON.stringify(state.placements));
+  const badge = pg.locator(`#grid td.cm-cell[data-day="${d}"][data-p="${p}"] .cm-badge`).first();
+  await badge.click(); await pg.waitForTimeout(200);
+  assert(await pg.evaluate(() => !!cellMarksActive() && !!cellMarksActive().pendingKey), '1回目のクリックでプレビューにならない');
+  assert(await pg.evaluate((s0) => JSON.stringify(state.placements) === s0, s0), '1回目のクリックで時間割が変わった');
+  await badge.click(); await pg.waitForTimeout(300);
+  assert(await pg.evaluate(([id, d, p]) => state.placements[id] && state.placements[id].day === d && state.placements[id].period === +p, [id, d, p]), '2回目のクリックで適用されない');
+  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(300);
+  assert(await pg.evaluate((s0) => JSON.stringify(state.placements) === s0, s0), '1回の元に戻すで戻らない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

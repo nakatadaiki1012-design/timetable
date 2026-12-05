@@ -129,7 +129,7 @@
     slots.sort((a, b) => a[1] - b[1]);
     const per = Math.max(40, (budget * 0.45) / Math.max(1, slots.length));
     for (const [s] of slots) {
-      if (performance.now() > t0 + budget * 0.5) break;
+      if (performance.now() > t0 + budget * 0.5 || (opts.cancel && opts.cancel())) break;
       const cf = [...E.conflicts(id, s)]; for (const o of cf) E.move(o, -1); E.move(id, s);
       let found = false;
       // 2段階の全探索: 押し出されたコマ1つ（または元の枠への入れ替え）
@@ -148,7 +148,7 @@
     const outPlans = new Map();
     const iters = opts.polishIters ?? 300;
     for (let i = 0; i < list.length; i++) {
-      const left = deadline - performance.now(); if (left < 20) { for (const p of list.slice(i)) outPlans.set(keyOf(p.moves), p); break; }
+      const left = deadline - performance.now(); if (left < 20 || (opts.cancel && opts.cancel())) { for (const p of list.slice(i)) outPlans.set(keyOf(p.moves), p); break; }
       const p = list[i]; const m = E.mark(); _sugApply(E, p.moves);
       _sugPolish(E, id, orig, iters, cfg.polishMax, rnd);
       let best = { moves: _sugMovesOf(E, orig), g: E.cost() - base };

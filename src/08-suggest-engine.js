@@ -184,7 +184,7 @@
     for (let depth = 1; depth < maxDepth && beam.length; depth++) {
       const next = [];
       for (const st of beam) {
-        if (performance.now() - t0 > budget) break;
+        if (performance.now() - t0 > budget || (opts.cancel && opts.cancel())) break;
         replay(st.ops);
         // 置ける枠が一番少ない宙のコマ（MRV）
         let f = st.floating[0], fc = Infinity;
@@ -253,7 +253,7 @@
       if (res.length) break;
     }
     // 粘る探し方と整え（残りの時間を使い切る）
-    if (!plain) { const left = budget - (performance.now() - t0); if (left > 100) { const st = res.stats; res = await sugEnrich(id, res, { budgetMs: left, slotOk: opts.slotOk }); res.stats = { ...(st || {}), ...res.stats }; } }
+    if (!plain) { const left = budget - (performance.now() - t0); if (left > 100) { const st = res.stats; res = await sugEnrich(id, res, { budgetMs: left, slotOk: opts.slotOk, maxPlans: opts.maxPlans, cancel: opts.cancel }); res.stats = { ...(st || {}), ...res.stats }; } }
     const before = sugRuleCounts();
     const it = state.items[id];
     const origin = sugOriginOf(id); const backToOrigin = [];
