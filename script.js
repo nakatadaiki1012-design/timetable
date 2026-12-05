@@ -6068,6 +6068,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const adays = activeDays();
     const maxP = adays.length ? Math.max(...adays.map(d => maxPeriod(d))) : 1;
     const lastDay = adays[adays.length - 1];
+    const LUNCH_AFTER = Number(state.settings.lunchAfter || 0);
     let html = `<table class="timetable"><thead><tr><th>${mode === 'teacher' ? '教員' : mode === 'class' ? 'クラス' : '教室'}</th>`;
     for (const d of adays) {
       const sepCls = (d !== lastDay) ? ' day-sep' : '';
@@ -6077,7 +6078,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     for (const d of adays) {
       for (let p = 1; p <= maxPeriod(d); p++) {
         const isDaySep = (d !== lastDay) && (p === maxPeriod(d));
-        html += `<th data-day="${d}" data-p="${p}" class="${isDaySep ? 'day-sep' : ''}">${p}</th>`;
+        html += `<th data-day="${d}" data-p="${p}" class="${[isDaySep ? 'day-sep' : '', LUNCH_AFTER && p === LUNCH_AFTER + 1 ? 'lunch-next' : ''].filter(Boolean).join(' ')}">${p}</th>`;
       }
     }
     html += `</tr></thead><tbody>`;
@@ -6094,7 +6095,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           // クラスモード・教室モードでは教員不定のため、セル自体の禁則表示は行わない
           // (ドラッグ中のハイライト◎/×バッジで個別に判定される)
           const isDaySep = (d !== lastDay) && (p === maxPeriod(d));
-          const cls = [forbid ? 'forbidden' : '', isDaySep ? 'day-sep' : ''].filter(Boolean).join(' ');
+          const cls = [forbid ? 'forbidden' : '', isDaySep ? 'day-sep' : '', LUNCH_AFTER && p === LUNCH_AFTER + 1 ? 'lunch-next' : ''].filter(Boolean).join(' '); // lunch-next: 昼休みのすぐ後（区切り線を出す）
           html += `<td data-day="${d}" data-p="${p}" class="${cls}"></td>`;
         }
       }
@@ -6150,6 +6151,16 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       placeItem(dropId, td.dataset.day, parseInt(td.dataset.p, 10), { mode: state.ui.drop || 'safe' });
     };
 
+    // カーソルのあるマスの列（時限の見出し）を目立たせる。行は CSS の :hover で色を付ける
+    if (!live._colHoverBound) {
+      live._colHoverBound = true; let lastTh = null;
+      live.addEventListener('mouseover', (ev) => {
+        const td = ev.target.closest && ev.target.closest('td[data-day][data-p]');
+        const th = td ? live.querySelector(`thead th[data-day="${td.dataset.day}"][data-p="${td.dataset.p}"]`) : null;
+        if (th === lastTh) return; if (lastTh) lastTh.classList.remove('col-hover'); if (th) th.classList.add('col-hover'); lastTh = th;
+      });
+      live.addEventListener('mouseleave', () => { if (lastTh) lastTh.classList.remove('col-hover'); lastTh = null; });
+    }
     // row header actions (remember last, dblclick opens floating)
     for (const th of root.querySelectorAll('th[data-rowkey]')) {
       th.onclick = () => { state.ui.lastRow = { kind: mode, key: th.dataset.rowkey }; };
