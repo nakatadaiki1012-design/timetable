@@ -1331,7 +1331,7 @@
       <div class="sug-head">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
           <div class="sug-hint" style="color:#475569;font-size:12px;font-weight:800;flex:1">コマ入れ提案 — ${escapeHtml((state.items[id]?.subj || id).slice(0, 20))}</div>
-          <button class="idea-btn" id="idea-btn-deep" style="width:auto;padding:4px 12px;font-size:11px;background:#7c3aed;color:#fff;border:none">🤔 長考（最大8秒・もっと深く読む）</button>
+          <button class="idea-btn" id="idea-btn-deep" style="width:auto;padding:4px 12px;font-size:11px;background:#7c3aed;color:#fff;border:none">🤔 深読み（15秒・もっと深く読む）</button>
         </div>
         <div class="sug-legend"><span class="sug-mark sug-mark-0">◎</span>そのまま使える <span class="sug-mark sug-mark-1">○</span>ほぼ問題なし <span class="sug-mark sug-mark-2">△</span>引き換えあり <span class="sug-mark sug-mark-3">✕</span>おすすめしない　｜　小さい字＝動かすコマ数と点数の変化　｜　マスか案を押すと右に手順</div>
       </div>
@@ -1496,13 +1496,19 @@
     if (!(state.placements[id] && state.placements[id].locked) && typeof chainSuggestions === 'function') {
       try {
         pack._chainPending = true; render();
-        const chain = await chainSuggestions(id, { budgetMs: window.__SUG_DEEP ? 6000 : 2500 });
+        // 全部のマスを詳しく調べる（作成画面のマスの印と同じ探し方）。おすすめの一覧には、その中の上位8案（1つの曜日は先に2案まで）を出す
+        const all = await chainSuggestions(id, { budgetMs: window.__SUG_DEEP ? 15000 : 3000, maxResults: 400, maxPlans: 400, cancel: () => __openToken !== openPropSuggestions._token || overlay.style.display === 'none' });
+        const back = all.filter(x => x.isBackToOrigin), main = all.filter(x => !x.isBackToOrigin);
+        const perDay = {}, first = [], rest = []; for (const x of main) { const d = x.moves.find(m => m.id === id).day; if ((perDay[d] = (perDay[d] || 0) + 1) <= 2) first.push(x); else rest.push(x); }
+        { const good = first.concat(rest).filter(x => x.grade.rank < 3); if (good.length >= 3) { first.length = 0; rest.length = 0; first.push(...good); } } // ✕ の案は、ほかに案が少ない時だけ一覧に出す
+        const top = first.concat(rest).slice(0, 8).sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
+        const chain = top.concat(back.slice(0, 1));
         pack._chainPending = false; if (!chain.length && __openToken === openPropSuggestions._token) render();
         if (__openToken !== openPropSuggestions._token || overlay.style.display === 'none') return;
         openPropSuggestions._chainCount = chain.length; // 確認用（テストで使う）
         if (chain.length) {
-          const seen = new Set(chain.map(c => movesKey(c.moves)));
-          pack.linked = chain.concat((pack.linked || []).filter(x => !seen.has(movesKey(x.moves))));
+          const seen = new Set(all.map(c => movesKey(c.moves)));
+          pack.linked = all.concat((pack.linked || []).filter(x => !seen.has(movesKey(x.moves))));
           pack.best = chain; pack._tab = 'best'; // ◎○△✕ の順に並んだ上位の案
           if (!pack._selDay) { const me0 = chain[0].moves.find(m => m.id === id); if (me0) { pack._selDay = me0.day; pack._selPer = me0.period; pack._selIdx = 0; } } // 何も選んでいなければ、一番良い案の手順を出しておく
           render();
