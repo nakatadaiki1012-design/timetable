@@ -118,6 +118,8 @@
     for (const id of (pr.pieces || []).slice(0, 3)) { const it = IT[id]; if (isFixedSubjectItem(it)) continue; try { const E = createSugEngine(); const n = E.staticSlots(id).count; if (n < E.S) lines.push(`${fxName(id)}（${(it.cls || []).join(',')}）を置ける枠は ${E.S}枠のうち ${n}枠（出勤不可・禁則・固定の時間など）`); } catch (e) { } }
     return { lines, whatIfKey };
   }
+  // そのコマを置ける枠のうち、問題が解ける枠（slotOk）の数
+  function _slotOkCount(pr, id) { const it = state.items[id]; let n = 0; for (const d of DAYS) for (let p = 1; p <= maxPeriod(d); p++) { if (state.placements[id] && state.placements[id].day === d && state.placements[id].period === p) continue; if (pr.slotOk && !pr.slotOk(id, d, p)) continue; if (!staticBlocks(it, d, p).length) n++; } return n; }
   // 1つの問題を解く案を探す。戻り値 { list:[{moves, delta, text, title, reason}], reason（無い時の理由）, tried }
   async function solveRuleProblem(pr, opts = {}) {
     const budget = opts.budgetMs ?? 4000; const t0 = performance.now();
@@ -125,7 +127,7 @@
     const fixedHere = pr.pieces.filter(id => !_movable(id)).map(id => { const it = state.items[id], q = state.placements[id]; return `${(state.subjectCfg[it.subjKey] || {}).abbr || it.subj}${q && q.day ? `（${DAYJP[q.day]}${q.period}）` : ''}`; });
     if (!pieces.length) return { list: [], tried: 0, reason: `動かせるコマがありません。関わるコマがすべて固定です：${[...new Set(fixedHere)].join('・')}`, cause: explainProblemCause(pr) };
     const base = ruleScore(state.placements, true);
-    const seen = new Set(), list = []; let tried = 0;
+    const seen = new Set(), list = [], partial = []; let tried = 0;
     for (let i = 0; i < pieces.length; i++) {
       const id = pieces[i]; const left = budget - (performance.now() - t0); if (left < 100) break;
       const per = Math.max(250, left / (pieces.length - i));
@@ -134,15 +136,21 @@
         if (sg.isBackToOrigin) continue; tried++;
         const k = movesKey(sg.moves); if (seen.has(k)) continue; seen.add(k);
         const Q = { ...state.placements }; for (const m of sg.moves) Q[m.id] = null; for (const m of sg.moves) Q[m.id] = { day: m.day, period: m.period, locked: false };
-        if (!pr.ok(Q)) continue;
         const after = ruleScore(Q, true); const bd = ruleBreakdownText(base, after);
+        if (!pr.ok(Q)) { // 全部は解けないが、その問題の件数が減る案（2コマ以上動かさないと解けない問題など）は「一部解決」として取っておく
+          if (after.rules[pr.kind] && after.rules[pr.kind].count < base.rules[pr.kind].count) partial.push({ ...sg, partial: true, title: '【一部解決】' + (sg.title || ''), delta: bd.delta, text: bd.text.replace(new RegExp(`(${RULE_SHORT[pr.kind]} −\\d+)`), '$1（一部解決）') });
+          continue; }
         list.push({ ...sg, delta: bd.delta, text: bd.text.replace(new RegExp(`(${RULE_SHORT[pr.kind]} −\\d+)`), '$1（解決）') });
       }
     }
+    let partialOnly = false;
+    if (!list.length && partial.length) { list.push(...partial); partialOnly = true; }
     list.sort((a, b) => a.delta - b.delta || a.moves.length - b.moves.length);
     let reason = '';
+    if (partialOnly) reason = '1回で全部は解けませんが、件数が減る案があります。採用してから、もう一度「問題を解く」を試してください。';
     if (!list.length) {
       if (fixedHere.length) reason = `固定コマ（${[...new Set(fixedHere)].slice(0, 4).join('・')}）が関わっていて、動かせるコマだけでは解けませんでした。`;
+      else if (pieces.every(id => { const E0 = _slotOkCount(pr, id); return E0 === 0; })) reason = '動かせるコマに、問題が解ける行き先の時間がありません（先生の出勤できる時間や、クラスの時限の都合です）。';
       else reason = 'コマを動かすだけでは解けませんでした。';
       // クラスの空き枠
       const cls = [...new Set(pieces.flatMap(id => state.items[id].cls || []))].filter(c => /^\d+-\d+$/.test(c));
@@ -187,7 +195,7 @@
         const causeHtml = (r.cause && (r.cause.lines.length || r.cause.whatIfKey)) ? `<div class="ps-cause"><b>数で見た原因</b>${r.cause.lines.map(l => `<div>・${escapeHtml(l)}</div>`).join('')}${r.cause.whatIfKey ? `<button class="btn secondary mini" id="ps-whatif" type="button">🔀 原因の固定コマを動かしてみる（もしも）</button>` : ''}</div>` : '';
         const bindWhatIf = () => { const b2 = document.getElementById('ps-whatif'); if (b2) b2.onclick = () => { document.getElementById('modal-ok')?.click(); setTimeout(() => openWhatIf(r.cause.whatIfKey), 50); }; };
         if (!r.list.length) { box.innerHTML = `<div class="ps-none">✖ ${escapeHtml(r.reason)}</div>` + causeHtml; bindWhatIf(); return; }
-        box.innerHTML = causeHtml + `<div class="ps-head">${r.list.length}件の案（点数の変化が小さい順）</div>` + r.list.map((s, i) => `<div class="ps-sug"><div class="ps-sug-t"><b>${s.moves.length}コマを動かす</b><span class="ps-delta ${s.delta > 0 ? 'up' : 'down'}">${s.delta > 0 ? '+' : ''}${s.delta}点</span></div>
+        box.innerHTML = causeHtml + (r.list[0].partial ? `<div class="ps-none" style="background:#fffbeb;color:#92400e;border-color:#fde68a">△ ${escapeHtml(r.reason)}</div>` : '') + `<div class="ps-head">${r.list.length}件の案（点数の変化が小さい順）</div>` + r.list.map((s, i) => `<div class="ps-sug"><div class="ps-sug-t"><b>${s.partial ? '【一部解決】' : ''}${s.moves.length}コマを動かす</b><span class="ps-delta ${s.delta > 0 ? 'up' : 'down'}">${s.delta > 0 ? '+' : ''}${s.delta}点</span></div>
           <div class="ps-bd">${escapeHtml(s.text)}</div><div class="ps-mv">${escapeHtml(s.reason[1] || s.reason[0] || '')}</div>
           <div class="ps-btns"><button class="btn secondary mini" data-pv="${i}">👁 見る</button><button class="btn primary mini" data-ap="${i}">✓ この案にする</button></div></div>`).join('');
         bindWhatIf();
