@@ -1213,7 +1213,8 @@
           if (isCurrent && (!cell || !cell.sugs.length)) {
             matrixTrs += `<td class="idea-matrix-cell mark-ng" style="background:#fef3c7;color:#b45309;font-weight:900">現</td>`;
           } else if (!cell || !cell.sugs.length) {
-            matrixTrs += `<td class="idea-matrix-cell mark-ng">×</td>`;
+            const xr0 = pack._summary && p <= maxPeriod(d) ? sugXReason(pack._summary, d + '|' + p) : null;
+            matrixTrs += xr0 ? `<td class="idea-matrix-cell mark-g3 mark-noplan" title="${escapeAttr(`✕ ${DAYJP[d]}${p}限：【${xr0.short}】${xr0.long}`)}"><span class="mx-mark">✕</span><span class="mx-sub mx-why">${escapeHtml(xr0.short)}</span></td>` : `<td class="idea-matrix-cell mark-ng">×</td>`;
           } else {
             const best = cell.best;
             const depth = (best.moves || []).length - 1; // 0=直接配置, 1=1手玉突き, 2+=複雑
@@ -1225,10 +1226,12 @@
 
             const activeCls = isSelected ? 'active-cell' : '';
             // マークの下に「動かすコマ数」を出す（△でも3コマで済むのか10コマ動くのかが一目で分かるように）
-            const cntBadge = `<span class="mx-sub">${depth + 1}コマ${g.delta != null && g.delta !== 0 ? ` ${g.delta > 0 ? '+' : '−'}${Math.abs(Math.round(g.delta))}` : ''}</span>`;
+            // ✕ のマスは、点数の代わりに一番の理由を短く出す（同日2回・4連続・空きなし・出勤不可・固定 など）
+            const xr = pack._summary && g.rank === 3 ? sugXReason(pack._summary, d + '|' + p) : null;
+            const cntBadge = xr ? `<span class="mx-sub mx-why">${escapeHtml(xr.short)}</span>` : `<span class="mx-sub">${depth + 1}コマ${g.delta != null && g.delta !== 0 ? ` ${g.delta > 0 ? '+' : '−'}${Math.abs(Math.round(g.delta))}` : ''}</span>`;
             const currentFlag = isCurrent ? '<span style="font-size:9px;vertical-align:top">現</span>' : '';
 
-            matrixTrs += `<td class="idea-matrix-cell js-matrix-cell ${className} ${activeCls}" data-day="${d}" data-per="${p}" title="${escapeAttr(sugCellTip(d, p, cell, best, depth))}">${currentFlag}<span class="mx-mark">${mark}</span>${cntBadge}</td>`;
+            matrixTrs += `<td class="idea-matrix-cell js-matrix-cell ${className} ${activeCls}" data-day="${d}" data-per="${p}" title="${escapeAttr(xr ? `✕ ${DAYJP[d]}${p}限：【${xr.short}】${xr.long}\nクリックで、強制で置く案などを表示` : sugCellTip(d, p, cell, best, depth))}">${currentFlag}<span class="mx-mark">${mark}</span>${cntBadge}</td>`;
           }
         }
         matrixTrs += `</tr>`;
@@ -1310,7 +1313,7 @@
           <div class="sug-hint" style="color:#475569;font-size:12px;font-weight:800;flex:1">コマ入れ提案 — ${escapeHtml((state.items[id]?.subj || id).slice(0, 20))}</div>
           <button class="idea-btn" id="idea-btn-deep" style="width:auto;padding:4px 12px;font-size:11px;background:#7c3aed;color:#fff;border:none">🤔 深読み（15秒・もっと深く読む）</button>
         </div>
-        <div class="sug-legend"><span class="sug-mark sug-mark-0">◎</span>そのまま使える <span class="sug-mark sug-mark-1">○</span>ほぼ問題なし <span class="sug-mark sug-mark-2">△</span>引き換えあり <span class="sug-mark sug-mark-3">✕</span>おすすめしない　｜　小さい字＝動かすコマ数と点数の変化　｜　マスか案を押すと右に手順　｜　<b id="sug-counts">${pack._summary ? sugCountsText(pack._summary.counts) : '🔍 調べています…'}</b></div>
+        <div class="sug-legend"><span class="sug-mark sug-mark-0">◎</span>そのまま使える <span class="sug-mark sug-mark-1">○</span>ほぼ問題なし <span class="sug-mark sug-mark-2">△</span>引き換えあり <span class="sug-mark sug-mark-3">✕</span>おすすめしない　｜　小さい字＝動かすコマ数と点数の変化（✕ は理由）　｜　マスか案を押すと右に手順　｜　<b id="sug-counts">${pack._summary ? sugCountsText(pack._summary.counts) : '🔍 調べています…'}</b></div>
       </div>
       <div class="sug-cols"><div class="sug-col-l">${matrixHtml}${bestListHtml}</div><div class="sug-col-r">${detailHtml}</div></div>
       <div style="text-align:right;padding:4px 8px">

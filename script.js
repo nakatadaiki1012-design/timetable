@@ -8375,7 +8375,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       for (const k in plans) if (!plans[k].sug) plans[k].sug = sugFromMoves(id, plans[k].moves, plans[k].grade);
       const cur = state.placements[id]; let total = 0; const counts = [0, 0, 0, 0];
       for (const d of DAYS) for (let p = 1; p <= maxPeriod(d); p++) { if (cur && cur.day === d && cur.period === p) continue; total++; const pl = plans[d + '|' + p]; counts[pl ? pl.grade.rank : 3]++; }
-      return { id, plans, why: q.why, counts, total, deep };
+      return { id, plans, why: q.why, whyShort: q.whyShort, counts, total, deep };
     };
     const pr = make(); if (e && e.id === id) e.summary = pr; return pr;
   }
@@ -8406,12 +8406,33 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     if (cls.length) return `${cls.join(',')}はこの時間に空きがなく、ぶつかる ${cf.size}コマを動かしても収まる形が見つかりません`;
     return `ぶつかる ${cf.size}コマ（先生の授業）を動かしても収まる形が見つかりません`;
   }
+  // ✕ の理由の短い名前（マスに出す）
+  function _cmWhyShort(E, id, s) {
+    const it = state.items[id], d = E.slotDay[s], p = E.slotP[s];
+    if (!E.staticSlots(id)[s]) { const b = staticBlocks(it, d, p).join(' ');
+      return /教員不可/.test(b) ? '出勤不可' : /行事/.test(b) ? '行事' : /時限上限|時限はありません|最終時限/.test(b) ? '時限なし' : /固定の時間以外/.test(b) ? '固定の時間' : /固定禁則|自選/.test(b) ? '置けない時間' : '置けない'; }
+    const cf = E.conflicts(id, s) || new Set();
+    if ([...cf].some(o => E.locked[o])) return '固定';
+    return (it.cls || []).some(c => [...cf].some(o => (state.items[o].cls || []).includes(c))) ? '空きなし' : '先生が重なる';
+  }
+  const SUG_HEAVY_SHORT = { sd: '同日2回', f6: '6コマ', hp: '保体連続', r4: '4連続', mas: '音美切替' };
+  // ✕ のマスの理由 { short: マスに出す短い名前, long: カーソルで出す説明 }。sum = sugSummaryFor の結果（run でもよい）
+  function sugXReason(sum, k) {
+    const pl = sum.plans[k];
+    if (!pl) return { short: (sum.whyShort && sum.whyShort[k]) || '置けない', long: (sum.why && sum.why[k]) || '収まる形が見つかりません' };
+    const g = pl.grade; if (g.rank < 3) return null;
+    if (g.heavy && g.heavy.length) return { short: SUG_HEAVY_SHORT[g.heavy[0]] || g.heavy[0], long: `置けますが、重い問題が新しく出ます：${g.heavy.map(h => (typeof RULE_SHORT !== 'undefined' && RULE_SHORT[h]) || h).join('・')}` };
+    if (pl.sug && pl.sug.lookahead && pl.sug.lookahead.after > pl.sug.lookahead.before) return { short: '在庫が詰まる', long: 'この案のあと、在庫のコマが入りにくくなります' };
+    const cfg = sugGradeCfg();
+    if (g.n > cfg.cN) return { short: '動かしすぎ', long: `置けますが、${g.n}コマも動かします（${cfg.cN}コマまでが目安）` };
+    return { short: `+${Math.round(g.delta)}点`, long: `置けますが、ルールの点数が ${Math.round(g.delta)} 点増えます（+${cfg.cD}点までが目安）` };
+  }
   // 速い方法: そのまま置ける／ぶつかるコマ1つを一番良い空きへ
   function cellQuickPlans(id) {
     const E = createSugEngine(); for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true;
     const orig = {}; for (const x of E.ids) orig[x] = E.pos[x];
     const start = orig[id]; if (start >= 0) E.move(id, -1);
-    const before = sugRuleCounts(); const plans = {}, why = {};
+    const before = sugRuleCounts(); const plans = {}, why = {}, whyShort = {};
     for (let s = 0; s < E.S; s++) {
       const k = E.slotDay[s] + '|' + E.slotP[s]; if (s === start) continue;
       const st = E.staticSlots(id); const cf = st[s] ? E.conflicts(id, s) : null;
@@ -8425,9 +8446,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         E.undoTo(m0);
       }
       if (ms && ms.length) plans[k] = { moves: ms, grade: gradeSuggestion(ms, before), quick: true };
-      else why[k] = _cmWhy(E, id, s);
+      else { why[k] = _cmWhy(E, id, s); whyShort[k] = _cmWhyShort(E, id, s); }
     }
-    return { plans, why, E };
+    return { plans, why, whyShort, E };
   }
   function _cmPaint(run) {
     const it = state.items[run.id]; if (!it) return;
@@ -8442,9 +8463,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
   function _cmTipText(run, k) {
     const pl = run.plans[k]; const [d, p] = k.split('|');
-    if (!pl) return `✕ ${DAYJP[d]}${p}限：${run.why[k] || (run.done ? '収まる形が見つかりません' : '調べています…')}`;
+    if (!pl) return `✕ ${DAYJP[d]}${p}限：${run.whyShort && run.whyShort[k] ? '【' + run.whyShort[k] + '】' : ''}${run.why[k] || (run.done ? '収まる形が見つかりません' : '調べています…')}`;
     const g = pl.grade; const others = pl.moves.filter(m => m.id !== run.id);
-    return `${g.mark} ${DAYJP[d]}${p}限：${g.n}コマ動かす。合計 ${g.delta > 0 ? '+' : g.delta < 0 ? '−' : '±'}${Math.abs(g.delta)}点` + (sugDiffText(g.diff) ? `\n${sugDiffText(g.diff)}` : '') + (others.length ? '\n' + others.slice(0, 4).map(sugMoveLabel).join('\n') + (others.length > 4 ? '\n…' : '') : '') + `\n${run.pendingKey === k ? 'もう一度クリックで適用' : 'クリックでプレビュー'}`;
+    const xr = g.rank >= 3 ? sugXReason(run, k) : null;
+    return `${g.mark} ${DAYJP[d]}${p}限：${xr ? '【' + xr.short + '】' + xr.long + '\n' : ''}${g.n}コマ動かす。合計 ${g.delta > 0 ? '+' : g.delta < 0 ? '−' : '±'}${Math.abs(g.delta)}点` + (sugDiffText(g.diff) ? `\n${sugDiffText(g.diff)}` : '') + (others.length ? '\n' + others.slice(0, 4).map(sugMoveLabel).join('\n') + (others.length > 4 ? '\n…' : '') : '') + `\n${run.pendingKey === k ? 'もう一度クリックで適用' : 'クリックでプレビュー'}`;
   }
   function _cmStatus(run, text) {
     let el = document.getElementById('cm-status');
@@ -8457,12 +8479,12 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     clearCellMarks(); if (!id || !state.items[id] || (state.placements[id] && state.placements[id].locked) || state.ui.cellMarks === false) return null;
     const token = ++_cmToken; const t0 = performance.now();
     const q = cellQuickPlans(id);
-    const run = _cmRun = { token, id, plans: q.plans, why: q.why, done: false, deep: !!opts.deep, pendingKey: null, quickMs: Math.round(performance.now() - t0) };
+    const run = _cmRun = { token, id, plans: q.plans, why: q.why, whyShort: q.whyShort, done: false, deep: !!opts.deep, pendingKey: null, quickMs: Math.round(performance.now() - t0) };
     _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：仮の印を出しました。詳しく調べています…`);
     await new Promise(r => setTimeout(r, 0)); if (token !== _cmToken) return null;
     const sum = await sugSummaryFor(id, { deep: !!opts.deep });
     if (token !== _cmToken || !sum) return null;
-    run.plans = sum.plans; run.why = sum.why; run.counts = sum.counts;
+    run.plans = sum.plans; run.why = sum.why; run.whyShort = sum.whyShort; run.counts = sum.counts;
     run.done = true; run.ms = Math.round(performance.now() - t0);
     _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：${sugCountsText(sum.counts)}　マスにカーソルで内容、クリックでプレビュー`);
     return run;
@@ -10213,7 +10235,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           if (isCurrent && (!cell || !cell.sugs.length)) {
             matrixTrs += `<td class="idea-matrix-cell mark-ng" style="background:#fef3c7;color:#b45309;font-weight:900">現</td>`;
           } else if (!cell || !cell.sugs.length) {
-            matrixTrs += `<td class="idea-matrix-cell mark-ng">×</td>`;
+            const xr0 = pack._summary && p <= maxPeriod(d) ? sugXReason(pack._summary, d + '|' + p) : null;
+            matrixTrs += xr0 ? `<td class="idea-matrix-cell mark-g3 mark-noplan" title="${escapeAttr(`✕ ${DAYJP[d]}${p}限：【${xr0.short}】${xr0.long}`)}"><span class="mx-mark">✕</span><span class="mx-sub mx-why">${escapeHtml(xr0.short)}</span></td>` : `<td class="idea-matrix-cell mark-ng">×</td>`;
           } else {
             const best = cell.best;
             const depth = (best.moves || []).length - 1; // 0=直接配置, 1=1手玉突き, 2+=複雑
@@ -10225,10 +10248,12 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
 
             const activeCls = isSelected ? 'active-cell' : '';
             // マークの下に「動かすコマ数」を出す（△でも3コマで済むのか10コマ動くのかが一目で分かるように）
-            const cntBadge = `<span class="mx-sub">${depth + 1}コマ${g.delta != null && g.delta !== 0 ? ` ${g.delta > 0 ? '+' : '−'}${Math.abs(Math.round(g.delta))}` : ''}</span>`;
+            // ✕ のマスは、点数の代わりに一番の理由を短く出す（同日2回・4連続・空きなし・出勤不可・固定 など）
+            const xr = pack._summary && g.rank === 3 ? sugXReason(pack._summary, d + '|' + p) : null;
+            const cntBadge = xr ? `<span class="mx-sub mx-why">${escapeHtml(xr.short)}</span>` : `<span class="mx-sub">${depth + 1}コマ${g.delta != null && g.delta !== 0 ? ` ${g.delta > 0 ? '+' : '−'}${Math.abs(Math.round(g.delta))}` : ''}</span>`;
             const currentFlag = isCurrent ? '<span style="font-size:9px;vertical-align:top">現</span>' : '';
 
-            matrixTrs += `<td class="idea-matrix-cell js-matrix-cell ${className} ${activeCls}" data-day="${d}" data-per="${p}" title="${escapeAttr(sugCellTip(d, p, cell, best, depth))}">${currentFlag}<span class="mx-mark">${mark}</span>${cntBadge}</td>`;
+            matrixTrs += `<td class="idea-matrix-cell js-matrix-cell ${className} ${activeCls}" data-day="${d}" data-per="${p}" title="${escapeAttr(xr ? `✕ ${DAYJP[d]}${p}限：【${xr.short}】${xr.long}\nクリックで、強制で置く案などを表示` : sugCellTip(d, p, cell, best, depth))}">${currentFlag}<span class="mx-mark">${mark}</span>${cntBadge}</td>`;
           }
         }
         matrixTrs += `</tr>`;
@@ -10310,7 +10335,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           <div class="sug-hint" style="color:#475569;font-size:12px;font-weight:800;flex:1">コマ入れ提案 — ${escapeHtml((state.items[id]?.subj || id).slice(0, 20))}</div>
           <button class="idea-btn" id="idea-btn-deep" style="width:auto;padding:4px 12px;font-size:11px;background:#7c3aed;color:#fff;border:none">🤔 深読み（15秒・もっと深く読む）</button>
         </div>
-        <div class="sug-legend"><span class="sug-mark sug-mark-0">◎</span>そのまま使える <span class="sug-mark sug-mark-1">○</span>ほぼ問題なし <span class="sug-mark sug-mark-2">△</span>引き換えあり <span class="sug-mark sug-mark-3">✕</span>おすすめしない　｜　小さい字＝動かすコマ数と点数の変化　｜　マスか案を押すと右に手順　｜　<b id="sug-counts">${pack._summary ? sugCountsText(pack._summary.counts) : '🔍 調べています…'}</b></div>
+        <div class="sug-legend"><span class="sug-mark sug-mark-0">◎</span>そのまま使える <span class="sug-mark sug-mark-1">○</span>ほぼ問題なし <span class="sug-mark sug-mark-2">△</span>引き換えあり <span class="sug-mark sug-mark-3">✕</span>おすすめしない　｜　小さい字＝動かすコマ数と点数の変化（✕ は理由）　｜　マスか案を押すと右に手順　｜　<b id="sug-counts">${pack._summary ? sugCountsText(pack._summary.counts) : '🔍 調べています…'}</b></div>
       </div>
       <div class="sug-cols"><div class="sug-col-l">${matrixHtml}${bestListHtml}</div><div class="sug-col-r">${detailHtml}</div></div>
       <div style="text-align:right;padding:4px 8px">

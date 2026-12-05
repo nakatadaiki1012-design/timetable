@@ -7618,3 +7618,4 @@ body:not(.stock-top):not(.mobile) #stock-list .stock-sep { background: #e2e8f0 !
 #prop-body .prop-marks .pm-note { font-size: 11px; color: #64748b; }
 #sug-popup-box .idea-matrix-cell.mark-wait { background: #f1f5f9; color: #94a3b8; }
 #sug-popup-box #sug-counts { color: #0f172a; }
+#sug-popup-box .idea-matrix-cell .mx-why { font-weight: 800; opacity: 1; } #sug-popup-box .idea-matrix-cell.mark-noplan { cursor: default; opacity: .8; }

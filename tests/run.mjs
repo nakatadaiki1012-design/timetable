@@ -1417,6 +1417,11 @@ await test('◎○△✕ の数: 時間割の下の帯・プロパティ欄・�
     assert(b.pop === a.bar, '提案の画面の数が違う: ' + JSON.stringify({ a, b }));
     assert(b.cells === want.slice(0, 3).join(','), '提案の画面の表のマスの数が違う: ' + JSON.stringify({ a, b }));
     assert(want.reduce((x, y) => x + +y, 0) > 20 && +want[3] >= 0, '✕を数えていない: ' + a.prop);
+    // ✕ のマスには理由が短く出る（提案の画面の表と、時間割のマスのカーソル表示）
+    const x = await pg.evaluate(() => { const box = document.getElementById('sug-popup-box'); const xs = [...box.querySelectorAll('.idea-matrix-cell.mark-g3')]; const run = cellMarksActive();
+      const ks = run ? Object.keys(run.whyShort || {}).filter(k => !run.plans[k]) : [];
+      return { n: xs.length, noWhy: xs.filter(c => !(c.querySelector('.mx-why')?.textContent || '').trim()).length, sample: xs.slice(0, 3).map(c => c.querySelector('.mx-why')?.textContent), titles: xs.filter(c => !/【.+】/.test(c.title)).length }; });
+    assert(x.n === +want[3] && x.noWhy === 0 && x.titles === 0, '✕ のマスに理由が出ていない: ' + JSON.stringify(x));
     await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
   }
   assert(!pg.errs.length, pg.errs.join(' | '));
