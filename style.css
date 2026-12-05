@@ -7523,3 +7523,13 @@ body.mobile #view-edit .toolbar .tb-group .btn { font-size: 11px !important; pad
 body.mobile #view-edit .toolbar .tb-group .deep-wrap select { height: 24px; }
 body.mobile #view-edit .toolbar #ai-status-wrap { display: none !important; }
 #view-edit .toolbar .tb-actions { display: contents; }
+/* ── 時間割の表を見やすく: 昼休みの区切り・行のしま模様・カーソルのある行と列・選んだコマ ── */
+#grid .timetable td.lunch-next, #grid .timetable thead th.lunch-next { box-shadow: inset 2px 0 0 #fcd34d; }
+#grid .timetable tbody tr:nth-child(even) > td:not(.forbidden) { background-color: #f8fafc; }
+#grid .timetable tbody tr:hover > td:not(.forbidden) { background-color: #eef6ff; }
+#grid .timetable tbody tr:hover > th { background: #bfdbfe !important; color: #0f172a; }
+#grid .timetable thead th.col-hover { background: #bfdbfe !important; color: #0f172a; }
+#grid .timetable thead tr:first-child th[data-day] { background: #334155; color: #fff; font-size: 14px; font-weight: 800; letter-spacing: .2em; }
+#grid .timetable thead th[data-p] { font-size: 13px; font-weight: 800; color: #1e293b; }
+#grid .timetable tbody th[data-rowkey] { font-weight: 800; }
+#grid .timetable .lesson.sel { outline: 3px solid #2563eb; outline-offset: 1px; box-shadow: 0 0 0 5px rgba(37,99,235,.25), 0 4px 10px rgba(15,23,42,.25); z-index: 5; position: relative; }
