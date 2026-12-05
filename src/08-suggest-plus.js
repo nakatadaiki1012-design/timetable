@@ -69,8 +69,8 @@
     return true;
   }
   // 局所の整え: 動いたコマと同じ先生・同じクラスのコマだけで、点数が下がる移動・入れ替えだけを採る
-  function _sugPolish(E, id, orig, iters, maxExtra, rnd) {
-    const moved = E.ids.filter(x => E.pos[x] !== orig[x]); if (!moved.length) return;
+  function _sugPolish(E, id, orig, iters, maxExtra, rnd, base) {
+    const moved = base || E.ids.filter(x => E.pos[x] !== orig[x]); if (!moved.length) return;
     const tset = new Set(), cset = new Set(); for (const x of moved) { const it = state.items[x]; for (const t of (it.teas || [])) tset.add(t); for (const c of (it.cls || [])) cset.add(c); }
     const pool = E.ids.filter(x => x !== id && !E.locked[x] && E.pos[x] >= 0 && ((state.items[x].teas || []).some(t => tset.has(t)) || (state.items[x].cls || []).some(c => cset.has(c))));
     if (!pool.length) return; const inPool = new Set(pool);
@@ -112,7 +112,7 @@
     const E = createSugEngine(); for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true;
     const orig = {}; for (const x of E.ids) orig[x] = E.pos[x];
     const base = E.cost(); const startPos = orig[id];
-    let lastYield = performance.now(); const yieldUI = async () => { if (performance.now() - lastYield > 30) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); } };
+    let lastYield = performance.now(); const yieldUI = async () => { if (performance.now() - lastYield > 20) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); } };
     const plans = new Map(); // 鍵 → { moves, g }
     const keyOf = (ms) => ms.map(m => m.id + '@' + m.day + m.period).sort().join(',');
     const add = (ms) => { if (!ms || !ms.length || !ms.some(m => m.id === id)) return; const k = keyOf(ms); if (!plans.has(k)) plans.set(k, ms); };
@@ -138,27 +138,31 @@
         for (let s2 = 0; s2 < E.S; s2++) { if (!st[s2] || s2 === orig[b]) continue; const c2 = E.conflicts(b, s2); if (!c2 || c2.size) continue; const m = E.mark(); E.move(b, s2); const c = E.cost(); E.undoTo(m); if (c < bc) { bc = c; best = s2; } }
         if (best >= 0) { const m = E.mark(); E.move(b, best); add(_sugMovesOf(E, orig)); E.undoTo(m); found = true; }
       }
-      if (!found && cf.length) { const m = E.mark(); if (_sugEjectWalk(E, id, cf.slice(), orig, performance.now() + per, rnd)) add(_sugMovesOf(E, orig)); E.undoTo(m); }
+      if (!found && cf.length) { // 粘る玉突き: 画面を固めないよう 15ミリ秒ずつ区切ってやり直す（毎回ランダムに違う道を試す）
+        const until = performance.now() + per;
+        while (performance.now() < until && !(opts.cancel && opts.cancel())) { const m = E.mark(); const ok = _sugEjectWalk(E, id, cf.slice(), orig, Math.min(until, performance.now() + 15), rnd); if (ok) add(_sugMovesOf(E, orig)); E.undoTo(m); if (ok) break; lastYield = 0; await yieldUI(); }
+      }
       if (!cf.length) add(_sugMovesOf(E, orig));
       E.undoTo(root); await yieldUI();
     }
     E.undoTo(root); if (startPos >= 0) E.undoTo(root - 1);
     // 2〜3. 案ごとに整える。悪い案は崩して組み直す
-    const list = [...plans.values()].map(ms => { const m = E.mark(); _sugApply(E, ms); const g = E.cost() - base; E.undoTo(m); return { moves: ms, g }; }).sort((a, b) => _sugMarkOf(a.g, a.moves.length, false, cfg) - _sugMarkOf(b.g, b.moves.length, false, cfg) || a.g - b.g).slice(0, opts.maxPlans ?? 24);
+    const list0 = []; for (const ms of plans.values()) { const m = E.mark(); _sugApply(E, ms); list0.push({ moves: ms, g: E.cost() - base }); E.undoTo(m); await yieldUI(); }
+    const list = list0.sort((a, b) => _sugMarkOf(a.g, a.moves.length, false, cfg) - _sugMarkOf(b.g, b.moves.length, false, cfg) || a.g - b.g).slice(0, opts.maxPlans ?? 24);
     const outPlans = new Map();
     const iters = opts.polishIters ?? 300;
     for (let i = 0; i < list.length; i++) {
       const left = deadline - performance.now(); if (left < 20 || (opts.cancel && opts.cancel())) { for (const p of list.slice(i)) outPlans.set(keyOf(p.moves), p); break; }
       const p = list[i]; const m = E.mark(); _sugApply(E, p.moves);
-      _sugPolish(E, id, orig, iters, cfg.polishMax, rnd);
+      { const base = p.moves.map(x => x.id); for (let done = 0; done < iters; done += 50) { _sugPolish(E, id, orig, 50, cfg.polishMax, rnd, base); await yieldUI(); } } // 50回ずつ区切って画面を固めない
       let best = { moves: _sugMovesOf(E, orig), g: E.cost() - base };
       if (_sugMarkOf(best.g, best.moves.length, false, cfg) >= 2 && performance.now() < deadline - 50) {
         // 崩して組み直す（関係するクラスのコマを8〜12個）
         E.undoTo(m);
         for (let k = 0; k < 6 && performance.now() < deadline - 30; k++) {
           const m2 = E.mark(); _sugApply(E, p.moves);
-          if (_sugRebuild(E, id, 8 + Math.floor(rnd() * 5), rnd)) { _sugPolish(E, id, orig, iters / 2, cfg.cN, rnd); const ms = _sugMovesOf(E, orig); const g = E.cost() - base; if (ms && _sugMarkOf(g, ms.length, false, cfg) < _sugMarkOf(best.g, best.moves.length, false, cfg)) best = { moves: ms, g }; }
-          E.undoTo(m2);
+          if (_sugRebuild(E, id, 8 + Math.floor(rnd() * 5), rnd)) { await yieldUI(); const base = p.moves.map(x => x.id); for (let d2 = 0; d2 < iters / 2; d2 += 50) { _sugPolish(E, id, orig, 50, cfg.cN, rnd, base); await yieldUI(); } const ms = _sugMovesOf(E, orig); const g = E.cost() - base; if (ms && _sugMarkOf(g, ms.length, false, cfg) < _sugMarkOf(best.g, best.moves.length, false, cfg)) best = { moves: ms, g }; }
+          E.undoTo(m2); await yieldUI();
         }
       }
       E.undoTo(m);
