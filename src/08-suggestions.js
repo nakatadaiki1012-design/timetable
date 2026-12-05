@@ -1285,7 +1285,7 @@
           const subjAbbr = (sc_m.abbr || it_m?.subj || m.id).slice(0, 8);
           const teasStr = (it_m?.teas || []).join(', ').slice(0, 12);
           const clsStr = (it_m?.cls || []).join(', ').slice(0, 12);
-          return `<div class="idea-move-row">
+          return `<div class="idea-move-row" data-ai="${i}">
             <span class="im-idx">${i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`}</span>
             <span class="im-subj2">${escapeHtml(subjAbbr)}</span>
             <span class="im-fromto">${fromStr} ➜ ${toStr}</span>
@@ -1341,7 +1341,7 @@
       </div>
     `;
 
-      try { requestAnimationFrame(() => drawSmgArrows(sugBox)); } catch (e) { }
+      try { bindSmgArrowFocus(sugBox); requestAnimationFrame(() => drawSmgArrows(sugBox)); } catch (e) { }
       // ── イベントバインド ──
       sugBox.querySelectorAll('.js-grid-kind').forEach(b => { b.onclick = () => { pack._gridKind = b.dataset.kind; render(); }; });
       sugBox.querySelectorAll('.js-best').forEach(row => {
@@ -1743,10 +1743,10 @@
           if (!it || !((kind === 'cls' ? it.cls : it.teas) || []).includes(tea)) continue;
           const fromPlc = state.placements[m.id];
           const n = numOf.get(m.id);
-          if (fromPlc && fromPlc.day) for (let dp = 0; dp < (it.span || 1); dp++) push(outAt, `${fromPlc.day}|${fromPlc.period + dp}`, { n, it });
-          for (let dp = 0; dp < (it.span || 1); dp++) push(inAt, `${m.day}|${m.period + dp}`, { n, it });
+          if (fromPlc && fromPlc.day) for (let dp = 0; dp < (it.span || 1); dp++) push(outAt, `${fromPlc.day}|${fromPlc.period + dp}`, { n, it, i: moves.indexOf(m) });
+          for (let dp = 0; dp < (it.span || 1); dp++) push(inAt, `${m.day}|${m.period + dp}`, { n, it, i: moves.indexOf(m) });
           if (fromPlc && fromPlc.day) arrows.push({ i: moves.indexOf(m), f: `${fromPlc.day}|${fromPlc.period}`, t: `${m.day}|${m.period}` });
-          pairs.push({ n, name: `${(state.subjectCfg[it.subjKey]?.abbr || it.subj || '').slice(0, 6)}${(it.cls || []).length ? ' ' + compactClsLabel(it.cls) : ''}`, from: fromPlc && fromPlc.day ? `${DAYJP[fromPlc.day]}${fromPlc.period}` : '在庫', to: `${DAYJP[m.day]}${m.period}` });
+          pairs.push({ i: moves.indexOf(m), n, name: `${(state.subjectCfg[it.subjKey]?.abbr || it.subj || '').slice(0, 6)}${(it.cls || []).length ? ' ' + compactClsLabel(it.cls) : ''}`, from: fromPlc && fromPlc.day ? `${DAYJP[fromPlc.day]}${fromPlc.period}` : '在庫', to: `${DAYJP[m.day]}${m.period}` });
         }
 
         let rows = '';
@@ -1760,8 +1760,8 @@
             let cls = 'smg-c', style = '', content = '';
             if (ins.length || outs.length) {
               // 入ってくるコマを主に見せる（入るコマが無ければ、出ていくコマを点線で）
-              const inH = ins.map(x => `<div class="smg-in"><b>${x.n}入</b> ${escapeHtml(lab(x.it))}</div>`).join('');
-              const outH = outs.map(x => `<div class="smg-out"><b>${x.n}出</b> <s>${escapeHtml(lab(x.it))}</s></div>`).join('');
+              const inH = ins.map(x => `<div class="smg-in" data-ai="${x.i}"><b>${x.n}入</b> ${escapeHtml(lab(x.it))}</div>`).join('');
+              const outH = outs.map(x => `<div class="smg-out" data-ai="${x.i}"><b>${x.n}出</b> <s>${escapeHtml(lab(x.it))}</s></div>`).join('');
               cls = 'smg-c ' + (ins.length && outs.length ? 'smg-both' : ins.length ? 'smg-to' : 'smg-from');
               content = inH + outH;
             } else if (cellIds.length) {
@@ -1776,7 +1776,7 @@
           rows += `</tr>`;
         }
         const summaryHTML = pairs.map(ap =>
-          `<div class="smg-summary"><b class="smg-num">${ap.n}</b><span class="smg-nm">${escapeHtml(ap.name)}</span><span class="smg-from-lbl">${escapeHtml(ap.from)}</span><span class="smg-arr-lbl">→</span><span class="smg-to-lbl">${escapeHtml(ap.to)}</span></div>`
+          `<div class="smg-summary" data-ai="${ap.i}"><b class="smg-num">${ap.n}</b><span class="smg-nm">${escapeHtml(ap.name)}</span><span class="smg-from-lbl">${escapeHtml(ap.from)}</span><span class="smg-arr-lbl">→</span><span class="smg-to-lbl">${escapeHtml(ap.to)}</span></div>`
         ).join('');
 
         return `<div class="smg-block">
@@ -1817,10 +1817,22 @@
         const col = SMG_ARROW_COLORS[a.i % SMG_ARROW_COLORS.length]; const mid = 'smga' + Math.random().toString(36).slice(2, 8);
         defs += `<marker id="${mid}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${col}"/></marker>`;
         const d = `M${x1.toFixed(1)},${y1.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
-        body += `<path d="${d}" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" opacity=".9"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linecap="round" marker-end="url(#${mid})"/><circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="3.2" fill="${col}" stroke="#fff" stroke-width="1.2"/>`;
+        body += `<g class="smg-a" data-ai="${a.i}"><path d="${d}" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" opacity=".9"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linecap="round" marker-end="url(#${mid})"/><circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="3.2" fill="${col}" stroke="#fff" stroke-width="1.2"/></g>`;
       });
       svg.innerHTML = `<defs>${defs}</defs>${body}`; wrap.appendChild(svg);
     });
+  }
+  // 番号・手順・出入りのマスにカーソルを当てると、そのコマの矢印だけ濃くし、ほかは薄くする
+  function bindSmgArrowFocus(root) {
+    if (!root || root._smgFocusBound) return; root._smgFocusBound = true; let cur = null;
+    const set = (ai) => {
+      if (ai === cur) return; cur = ai;
+      root.querySelectorAll('.smg-a, .smg-summary[data-ai], .idea-move-row[data-ai], .smg-in[data-ai], .smg-out[data-ai]').forEach(el => {
+        el.classList.toggle('ai-hot', ai != null && el.dataset.ai === ai); el.classList.toggle('ai-dim', ai != null && el.dataset.ai !== ai);
+      });
+    };
+    root.addEventListener('mouseover', (ev) => { const el = ev.target.closest && ev.target.closest('[data-ai]'); set(el && !el.classList.contains('smg-a') ? el.dataset.ai : null); });
+    root.addEventListener('mouseleave', () => set(null));
   }
   function isSamePositionSuggestion(s) {
     // すべてのmoveが現在位置と同じなら無意味な提案

@@ -7603,3 +7603,9 @@ body:not(.stock-top):not(.mobile) #stock-list .stock-sep { background: #e2e8f0 !
 #sug-popup-box .idea-sug-grids.kind-cls { grid-template-columns: repeat(auto-fit, minmax(300px, 520px)); }
 #sug-popup-box .idea-sug-grids.kind-cls .smg-table .smg-c, #sug-popup-box .idea-sug-grids.kind-cls .smg-table .smg-fd { height: 40px; font-size: 12px; white-space: normal; line-height: 1.15; }
 #sug-popup-box .idea-sug-grids.kind-cls .smg-summary { display: inline-flex; margin-right: 10px; }
+/* 番号にカーソルを当てた時: そのコマの矢印だけ濃く */
+#sug-popup-box .smg-a { transition: opacity .12s; } #sug-popup-box .smg-a.ai-dim { opacity: .12; }
+#sug-popup-box .smg-a.ai-hot path:last-of-type { stroke-width: 4.5; }
+#sug-popup-box .smg-summary[data-ai], #sug-popup-box .idea-move-row[data-ai] { cursor: default; border-radius: 6px; transition: opacity .12s, background .12s; }
+#sug-popup-box .smg-summary.ai-hot, #sug-popup-box .idea-move-row.ai-hot { background: #dbeafe; }
+#sug-popup-box .smg-summary.ai-dim, #sug-popup-box .idea-move-row.ai-dim, #sug-popup-box .smg-in.ai-dim, #sug-popup-box .smg-out.ai-dim { opacity: .35; }
