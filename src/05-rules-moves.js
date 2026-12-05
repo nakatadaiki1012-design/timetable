@@ -229,6 +229,8 @@
   }
 
   // 学校のルール: 自選（自由選択）は名前の曜日（例: 自由選択(金)→金曜）にしか置けない。時限の決まりは無い（以前は「最後のコマだけ」だった）。
+  // 自選は2コマ続き（月5・月6など）で置くので、「同じ日に2回」には数えない。gk = 授業|クラス
+  function sdExempt(gk) { return /自選|自由選択/.test(String(gk).split('|')[0]); }
   let _jisenCache = null;
   const JISEN_DAY = { '月': 'Mon', '火': 'Tue', '水': 'Wed', '木': 'Thu', '金': 'Fri', '土': 'Sat' };
   function jisenRule(subjKey) {
@@ -1629,7 +1631,8 @@
       // 1時間目: 週2〜3回の授業は1回まで、週4回以上は2回まで（ちょうど2回は別のルール fb2 で軽く数える）
       { const lim = o.n >= 4 ? 2 : 1; const ok = AL.has('fb|' + k); if (o.f > lim) { if (ok) al.fb = (al.fb || 0) + o.f - lim; else cnt.fb += o.f - lim; } if (o.n >= 4 && o.f === 2) { if (ok) al.fb2 = (al.fb2 || 0) + 1; else cnt.fb2++; } }
       const amax = Math.ceil(o.n / 2); if (o.a > amax) cnt.ab += o.a - amax;
-      for (const d in o.days) if (o.days[d] > 1) { if (AL.has('sd|' + k + '|' + d)) al.sd = (al.sd || 0) + o.days[d] - 1; else cnt.sd += o.days[d] - 1; }
+      // 同じ日に2回: 週のコマ数が曜日の数より多い授業は、どうしても重なる分（コマ数−曜日の数）を引いて数える
+      if (!sdExempt(k)) { let ex = 0; for (const d in o.days) if (o.days[d] > 1) { if (AL.has('sd|' + k + '|' + d)) al.sd = (al.sd || 0) + o.days[d] - 1; else ex += o.days[d] - 1; } cnt.sd += Math.max(0, ex - Math.max(0, o.n - days.length)); }
       const di = days.map((d, i) => o.days[d] ? i : -1).filter(i => i >= 0);
       let adj = 0; for (let i = 1; i < di.length; i++) if (di[i] === di[i - 1] + 1) adj++;
       const mn = di.length <= 3 ? 0 : di.length === 4 ? 2 : 4; if (adj > mn) cnt.spr += adj - mn;

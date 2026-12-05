@@ -57,7 +57,8 @@
       const lim = g.length >= 4 ? 2 : 1; const f = g.filter(id => P[id].period === 1);
       if (f.length > lim) out.push({ kind: 'fb', key: 'fb|' + gk, gk, label: `${nm}の1時間目が${f.length}回（週${g.length}回）`, pieces: f, ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].period === 1).length <= lim, slotOk: (id, d, p) => p !== 1 });
       const dc = {}; for (const id of g) (dc[P[id].day] ||= []).push(id);
-      for (const d in dc) if (dc[d].length > 1) out.push({ kind: 'sd', key: 'sd|' + gk + '|' + d, gk, d, label: `${nm}が${DAYJP[d]}曜に${dc[d].length}回`, pieces: dc[d], ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].day === d).length <= 1, slotOk: (id, d2) => !Object.keys(dc).includes(d2) });
+      const sdEx = Object.values(dc).reduce((a, x) => a + x.length - 1, 0) - Math.max(0, g.length - days.length); // 避けられない重なりを引いた数
+      if (!sdExempt(gk) && sdEx > 0) for (const d in dc) if (dc[d].length > 1) out.push({ kind: 'sd', key: 'sd|' + gk + '|' + d, gk, d, label: `${nm}が${DAYJP[d]}曜に${dc[d].length}回`, pieces: dc[d], ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].day === d).length <= 1, slotOk: (id, d2) => !Object.keys(dc).includes(d2) });
     }
     const hpSeen = new Set();
     for (const id in IT) { const it = IT[id]; if (!/保健/.test(it.subj || '') || !P[id] || !P[id].day || isMeetingItem(it)) continue;
