@@ -7651,3 +7651,4 @@ body:not(.stock-top):not(.mobile) #stock-list .stock-sep { background: #e2e8f0 !
   body.kouza-open .kz-page { box-shadow: none; margin: 0; width: 100%; page-break-after: always; }
   .kz-table td.kz-gray { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+.kz-table td.kz-subj { white-space: normal; line-height: 1.1; font-size: 12px; word-break: break-all; }
