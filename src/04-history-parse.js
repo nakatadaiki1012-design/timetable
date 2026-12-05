@@ -149,6 +149,7 @@
   function markDirty(reason = '') {
     state.autosave.dirty = true;
     updateAutosaveUI();
+    try { sugDataChanged(); } catch (e) { }
     try { if (_cmRun) clearCellMarks(); } catch (e) { } // 時間割が変わったら、マスの印は古くなるので消す
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 900);

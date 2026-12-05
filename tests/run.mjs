@@ -1400,6 +1400,29 @@ await test('提案の画面: 動く先生の時間割が全員ぶん並び、出
   await pg.close2();
 });
 
+await test('◎○△✕ の数: 時間割の下の帯・プロパティ欄・提案の画面の3か所で同じ（✕も数える）', async () => {
+  const pg = await openApp();
+  await pg.setViewportSize({ width: 1700, height: 900 });
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(500);
+  for (const n of [15, 80]) {
+    const id = await pg.evaluate((n) => Object.keys(state.items).filter(x => state.placements[x] && state.placements[x].day && !state.placements[x].locked && !isFixedSubjectItem(state.items[x]) && document.querySelector(`#grid [data-id="${x}"]`))[n], n);
+    await pg.locator(`#grid [data-id="${id}"]`).first().click();
+    await pg.waitForFunction(() => cellMarksActive() && cellMarksActive().done && document.getElementById('prop-marks')?.dataset.counts, null, { timeout: 20000 });
+    const a = await pg.evaluate(() => ({ bar: (document.getElementById('cm-status').textContent.match(/◎\d+ ○\d+ △\d+ ✕\d+/) || [''])[0], prop: document.getElementById('prop-marks').dataset.counts, propText: document.getElementById('prop-marks').textContent.replace(/\s+/g, '') }));
+    await pg.evaluate((id) => { openPropSuggestions._chainCount = 0; openPropSuggestions(id); }, id);
+    await pg.waitForFunction(() => /◎\d+/.test(document.getElementById('sug-counts')?.textContent || ''), null, { timeout: 20000 }); await pg.waitForTimeout(300);
+    const b = await pg.evaluate(() => { const box = document.getElementById('sug-popup-box'); const c = (k) => box.querySelectorAll('.idea-matrix-cell.mark-g' + k).length; return { pop: document.getElementById('sug-counts').textContent.trim(), cells: [c(0), c(1), c(2)].join(',') }; });
+    const want = a.prop.split(',');
+    assert(a.bar === `◎${want[0]} ○${want[1]} △${want[2]} ✕${want[3]}`, '下の帯とプロパティ欄が違う: ' + JSON.stringify(a));
+    assert(b.pop === a.bar, '提案の画面の数が違う: ' + JSON.stringify({ a, b }));
+    assert(b.cells === want.slice(0, 3).join(','), '提案の画面の表のマスの数が違う: ' + JSON.stringify({ a, b }));
+    assert(want.reduce((x, y) => x + +y, 0) > 20 && +want[3] >= 0, '✕を数えていない: ' + a.prop);
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  }
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

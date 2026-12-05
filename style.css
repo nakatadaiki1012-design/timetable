@@ -7609,3 +7609,12 @@ body:not(.stock-top):not(.mobile) #stock-list .stock-sep { background: #e2e8f0 !
 #sug-popup-box .smg-summary[data-ai], #sug-popup-box .idea-move-row[data-ai] { cursor: default; border-radius: 6px; transition: opacity .12s, background .12s; }
 #sug-popup-box .smg-summary.ai-hot, #sug-popup-box .idea-move-row.ai-hot { background: #dbeafe; }
 #sug-popup-box .smg-summary.ai-dim, #sug-popup-box .idea-move-row.ai-dim, #sug-popup-box .smg-in.ai-dim, #sug-popup-box .smg-out.ai-dim { opacity: .35; }
+/* プロパティ欄の ◎○△✕（マスの数）。マスの印・提案の画面と同じ結果 */
+#prop-body .prop-marks { display: flex; align-items: center; gap: 5px; margin-top: 8px; flex-wrap: wrap; min-height: 34px; }
+#prop-body .prop-marks .pm-wait { font-size: 12px; color: #64748b; }
+#prop-body .prop-marks .pm-cell { display: inline-flex; align-items: baseline; gap: 3px; padding: 3px 8px; border-radius: 8px; font-size: 15px; font-weight: 800; }
+#prop-body .prop-marks .pm-cell b { font-size: 14px; }
+#prop-body .prop-marks .pm-0 { background: #dcfce7; color: #15803d; } #prop-body .prop-marks .pm-1 { background: #dbeafe; color: #1d4ed8; } #prop-body .prop-marks .pm-2 { background: #fef3c7; color: #b45309; } #prop-body .prop-marks .pm-3 { background: #fee2e2; color: #b91c1c; }
+#prop-body .prop-marks .pm-note { font-size: 11px; color: #64748b; }
+#sug-popup-box .idea-matrix-cell.mark-wait { background: #f1f5f9; color: #94a3b8; }
+#sug-popup-box #sug-counts { color: #0f172a; }

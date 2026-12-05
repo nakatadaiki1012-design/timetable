@@ -2844,6 +2844,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   function markDirty(reason = '') {
     state.autosave.dirty = true;
     updateAutosaveUI();
+    try { sugDataChanged(); } catch (e) { }
     try { if (_cmRun) clearCellMarks(); } catch (e) { } // 時間割が変わったら、マスの印は古くなるので消す
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 900);
@@ -8350,6 +8351,35 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
        2. 持ち時間（通常3秒・深読み15秒）で詳しく調べ直して印を更新（chainSuggestions）
      マスにカーソル → 案の内容（✕ は理由）。クリック → 案をプレビュー、もう一度クリック → 適用（1回の「元に戻す」で戻る）
   ======================= */
+  // 1つのコマについて「全部のマスの案」を1回だけ計算して、マスの印と提案の画面で使い回す（時間割が変わるまで）
+  let _sugAllCache = null, _sugDataVer = 0;
+  function sugDataChanged() { _sugDataVer++; if (_sugAllCache) _sugAllCache.cancelled = true; }
+  function sugAllFor(id, opts = {}) {
+    const deep = !!opts.deep; const c = _sugAllCache;
+    if (c && c.id === id && c.ver === _sugDataVer && !c.cancelled && (c.deep || !deep)) return c.promise;
+    if (c && !c.done) c.cancelled = true; // 計算は一度に1つだけ
+    const e = _sugAllCache = { id, ver: _sugDataVer, deep, cancelled: false, done: false };
+    e.promise = chainSuggestions(id, { budgetMs: deep ? 15000 : 3000, maxResults: 400, maxPlans: 400, lookahead: false, cancel: () => e.cancelled }).then(r => { e.done = true; if (e.cancelled) { if (_sugAllCache === e) _sugAllCache = null; return null; } return r; }, (err) => { if (_sugAllCache === e) _sugAllCache = null; throw err; });
+    return e.promise;
+  }
+  /* 1つのコマの「マスごとの一番良い案」と ◎○△✕ の数。マスの印・プロパティ欄・提案の画面が、この同じ結果を使う
+     戻り値 { id, plans: {曜日|時限: {moves, grade, sug}}, why: {曜日|時限: ✕の理由}, counts: [◎,○,△,✕], total } */
+  function sugSummaryFor(id, opts = {}) {
+    const deep = !!opts.deep; const p0 = sugAllFor(id, { deep }); const e = _sugAllCache;
+    if (e && e.summary) return e.summary;
+    const make = async () => {
+      const q = cellQuickPlans(id); const res = (await p0); if (!res) return null;
+      const plans = { ...q.plans };
+      for (const s of res) { if (s.isBackToOrigin || !s.grade) continue; const me = s.moves.find(m => m.id === id); const k = me.day + '|' + me.period; const pl = { moves: s.moves, grade: s.grade, sug: s };
+        const o = plans[k]; if (!o || (pl.grade.rank - o.grade.rank || pl.grade.n - o.grade.n || pl.grade.delta - o.grade.delta) <= 0) plans[k] = pl; } // 同じ良さなら、詳しく調べた案のほうを使う（同じ案が2つ並ばないように）
+      for (const k in plans) if (!plans[k].sug) plans[k].sug = sugFromMoves(id, plans[k].moves, plans[k].grade);
+      const cur = state.placements[id]; let total = 0; const counts = [0, 0, 0, 0];
+      for (const d of DAYS) for (let p = 1; p <= maxPeriod(d); p++) { if (cur && cur.day === d && cur.period === p) continue; total++; const pl = plans[d + '|' + p]; counts[pl ? pl.grade.rank : 3]++; }
+      return { id, plans, why: q.why, counts, total, deep };
+    };
+    const pr = make(); if (e && e.id === id) e.summary = pr; return pr;
+  }
+  const sugCountsText = (c) => `◎${c[0]} ○${c[1]} △${c[2]} ✕${c[3]}`;
   let _cmRun = null; // { token, id, plans: {day|p: plan}, pendingKey }
   let _cmToken = 0;
   function cellMarksActive(id) { return _cmRun && _cmRun.id === id ? _cmRun : null; }
@@ -8430,13 +8460,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const run = _cmRun = { token, id, plans: q.plans, why: q.why, done: false, deep: !!opts.deep, pendingKey: null, quickMs: Math.round(performance.now() - t0) };
     _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：仮の印を出しました。詳しく調べています…`);
     await new Promise(r => setTimeout(r, 0)); if (token !== _cmToken) return null;
-    const res = await chainSuggestions(id, { budgetMs: opts.budgetMs ?? (opts.deep ? 15000 : 3000), maxResults: 400, maxPlans: 400, lookahead: false, cancel: () => token !== _cmToken });
-    if (token !== _cmToken) return null;
-    for (const s of res) { if (s.isBackToOrigin || !s.grade) continue; const me = s.moves.find(m => m.id === id); const k = me.day + '|' + me.period; const pl = { moves: s.moves, grade: s.grade, sug: s };
-      const o = run.plans[k]; if (!o || (pl.grade.rank - o.grade.rank || pl.grade.n - o.grade.n || pl.grade.delta - o.grade.delta) < 0) run.plans[k] = pl; }
+    const sum = await sugSummaryFor(id, { deep: !!opts.deep });
+    if (token !== _cmToken || !sum) return null;
+    run.plans = sum.plans; run.why = sum.why; run.counts = sum.counts;
     run.done = true; run.ms = Math.round(performance.now() - t0);
-    const cnt = [0, 0, 0, 0]; for (const k in run.plans) cnt[run.plans[k].grade.rank]++;
-    _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：◎${cnt[0]} ○${cnt[1]} △${cnt[2]} ✕${cnt[3]}（印のない所も✕）　マスにカーソルで内容、クリックでプレビュー`);
+    _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：${sugCountsText(sum.counts)}　マスにカーソルで内容、クリックでプレビュー`);
     return run;
   }
   // 時間割のマスのクリックとカーソル（選んだコマに印が出ている時だけ）
@@ -8706,6 +8734,23 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
   // 「数学Ⅰ(1-2) 月2→水4」
   function sugMoveLabel(m) { const o = state.items[m.id]; const sc = state.subjectCfg[o?.subjKey] || {}; return `${sc.abbr || o?.subj || m.id}(${(o?.cls || []).join(',')}) ${m.fromDay ? DAYJP[m.fromDay] + m.fromPeriod : '在庫'}→${DAYJP[m.day]}${m.period}`; }
+  // 動かし方と印から、提案の形（一覧や手順の表示に使う）を作る
+  function sugFromMoves(id, moves, gr) {
+    const me = moves.find(m => m.id === id), others = moves.filter(m => m.id !== id);
+    return { grade: gr, mark: gr.mark, moveCount: moves.length,
+      title: `${gr.mark} ${moves.length}コマ動かす：${[me, ...others].slice(0, 3).map(sugMoveLabel).join('、')}${moves.length > 3 ? ' …' : ''}　合計 ${gr.delta > 0 ? '+' : gr.delta < 0 ? '−' : '±'}${Math.abs(gr.delta)}点`,
+      score: Math.max(10, 96 - others.length * 4 - Math.max(-8, Math.min(20, Math.round(gr.delta / 25)))),
+      reason: [others.length ? `${others.length}コマを動かすと全員が収まります（在庫に出るコマなし）` : 'そのまま置けます', ...(sugDiffText(gr.diff) ? [sugDiffText(gr.diff)] : [])],
+      moves, noStock: true, chainDepth: others.length, isChain: true, deltaScore: gr.delta };
+  }
+  // 先読みを案に反映する（同じ案に2回かけない）
+  async function sugApplyLookahead(id, list) {
+    for (const s of list) {
+      if (s.lookahead || !s.grade) continue;
+      const la = await sugLookahead(id, s.moves, 200); s.lookahead = la;
+      if (la.after > la.before && s.grade.rank < 3) { s.grade.rank++; s.grade.mark = s.mark = SUG_MARKS[s.grade.rank]; s.title = s.mark + s.title.slice(1); s.reason.push(`⚠ このあと在庫のコマ ${la.after - la.before} 個が入りにくくなります`); }
+    }
+  }
   async function chainSuggestions(id, opts = {}) {
     // 見つからなければ、時間の残りで探し方を広げてやり直す（ビームを広く・深く・ぶつかるコマを多めに・一度動かしたコマも動かす）
     const budget = opts.budgetMs ?? 2500; const t0 = performance.now();
@@ -8760,10 +8805,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     let picked = first.concat(rest).slice(0, want);
     picked.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
     // 先読み: 在庫のほかのコマが入らなくなる案は、印を1段下げる
-    if (!plain && opts.lookahead !== false) for (const s of picked.slice(0, 4)) {
-      const la = await sugLookahead(id, s.moves, 200); s.lookahead = la;
-      if (la.after > la.before && s.grade.rank < 3) { s.grade.rank++; s.grade.mark = s.mark = SUG_MARKS[s.grade.rank]; s.title = s.mark + s.title.slice(1); s.reason.push(`⚠ このあと在庫のコマ ${la.after - la.before} 個が入りにくくなります`); }
-    }
+    if (!plain && opts.lookahead !== false) await sugApplyLookahead(id, picked.slice(0, 4));
     picked.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
     const out = picked.concat(backToOrigin.slice(0, 1));
     out.stats = res.stats;
@@ -9722,32 +9764,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const scfg = state.subjectCfg[it.subjKey] || {};
     const tlabels = it.teas.map(t => state.teacherCfg[t]?.abbr || normalizeAbbr(t, 12) || t).join(',');
 
-    // Compute available slots
-    let validCount = 0, swapCount = 0, hardCount = 0;
-    const savedPlc = state.placements[id];
-    state.placements[id] = null;
-    invalidateIndex();
-    for (const day of DAYS) {
-      const mP = maxPeriod(day);
-      for (let p = 1; p <= mP; p++) {
-        if (it.span === 2 && p === mP) continue;
-        const v = validatePlacement(id, day, p, 'safe', null);
-        if (v.blocks.length === 0) validCount++;
-        else {
-          const idx = buildIndex();
-          let hasOcc = false;
-          for (let dp = 0; dp < (it.span || 1); dp++) {
-            for (const t of it.teas || []) { if ((idx.tea?.[t]?.[day]?.[p + dp] || []).length) { hasOcc = true; break; } }
-            for (const c of it.cls || []) { if ((idx.cls?.[c]?.[day]?.[p + dp] || []).length) { hasOcc = true; break; } }
-          }
-          if (hasOcc) swapCount++;
-          else hardCount++;
-        }
-      }
-    }
-    state.placements[id] = savedPlc;
-    invalidateIndex();
-
     // Current violations
     let vioHTML = '';
     if (plc) {
@@ -9774,11 +9790,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       ${it.rooms.length ? `<label>教室</label><div>${escapeHtml(it.rooms.join(', '))}</div>` : ''}
     </div>
     ${vioHTML}
-    <div class="prop-slots-status">
-      <div class="slot-stat valid-stat"><span class="slot-label">◎ そのまま</span><span class="slot-count">${validCount}</span></div>
-      <div class="slot-stat swap-stat"><span class="slot-label">○ 入れ替え</span><span class="slot-count">${swapCount}</span></div>
-      <div class="slot-stat hard-stat"><span class="slot-label">△ 難しい</span><span class="slot-count">${hardCount}</span></div>
-    </div>
+    <div class="prop-marks" id="prop-marks" title="このコマを動かせるマスの数（時間割のマスの印・提案の画面と同じ数え方）">${plc && plc.locked ? '<span class="pm-wait">ロック中のコマは動かしません</span>' : '<span class="pm-wait">🔍 動かせるマスを調べています…</span>'}</div>
     <button class="prop-suggest-btn" id="prop-suggest" title="このコマをどこへ動かせるか、◎○△✕の案を出します（コマのダブルクリックと同じ）">💡 動かす案を見る</button>
     <div class="prop-actions">
       <button class="sec" id="prop-reassign" title="この授業の担当の先生を変えます（配置はそのまま）">👤 担当替え</button>
@@ -9789,6 +9801,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   `;
     $('#prop-lock').onclick = () => { if (plc) toggleLock(id); else flash('未配置'); };
     $('#prop-suggest').onclick = () => openPropSuggestions(id);
+    // ◎○△✕ の数（マスの印・提案の画面と同じ計算結果を使う）
+    if (!(plc && plc.locked)) { try { sugSummaryFor(id).then(sum => { const el = document.getElementById('prop-marks'); if (!el || !sum || state.ui.selectedId !== id) return;
+      el.innerHTML = sum.counts.map((n, r) => `<span class="pm-cell pm-${r}"><b>${SUG_MARKS[r]}</b>${n}</span>`).join('') + `<span class="pm-note">マスの数</span>`; el.dataset.counts = sum.counts.join(','); }).catch(() => { }); } catch (e) { } }
     $('#prop-reassign').onclick = () => openReassignDialog(id);
     $('#prop-stock').onclick = () => toStock(id);
   }
@@ -10157,6 +10172,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       // 各スロット内でスコア降順にソートしベストを設定
       for (const k of Object.keys(slotMap)) {
         slotMap[k].sugs.sort((a, b) => a.grade.rank - b.grade.rank || a.grade.n - b.grade.n || (a.grade.delta ?? 9e9) - (b.grade.delta ?? 9e9) || (b.score || 0) - (a.score || 0));
+        { const sp = pack._summary && pack._summary.plans[k.replace('-', '|')]; if (sp) { const i0 = slotMap[k].sugs.indexOf(sp.sug); if (i0 > 0) { slotMap[k].sugs.splice(i0, 1); slotMap[k].sugs.unshift(sp.sug); } } } // マスの印と同じ案を先頭に
         slotMap[k].best = slotMap[k].sugs[0];
       }
 
@@ -10202,7 +10218,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
             const best = cell.best;
             const depth = (best.moves || []).length - 1; // 0=直接配置, 1=1手玉突き, 2+=複雑
             const hasVio = (best.score || 0) < 0;
-            const g = best.grade; const mark = g.mark; const className = 'mark-g' + g.rank;
+            // 印は、マスの印・プロパティ欄と同じ結果（そのマスの一番良い案）。そこに案が無ければ ✕（下の強制の案などは見られる）
+            const sp = pack._summary ? pack._summary.plans[d + '|' + p] : null;
+            const g = pack._summary ? (sp ? sp.grade : { rank: 3, mark: '✕', n: best.grade.n, delta: null, diff: {}, forced: true }) : (pack._chainPending ? { rank: 9, mark: '…', n: best.grade.n, delta: null, diff: {} } : best.grade);
+            const mark = g.mark; const className = g.rank === 9 ? 'mark-wait' : 'mark-g' + g.rank;
 
             const activeCls = isSelected ? 'active-cell' : '';
             // マークの下に「動かすコマ数」を出す（△でも3コマで済むのか10コマ動くのかが一目で分かるように）
@@ -10291,7 +10310,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           <div class="sug-hint" style="color:#475569;font-size:12px;font-weight:800;flex:1">コマ入れ提案 — ${escapeHtml((state.items[id]?.subj || id).slice(0, 20))}</div>
           <button class="idea-btn" id="idea-btn-deep" style="width:auto;padding:4px 12px;font-size:11px;background:#7c3aed;color:#fff;border:none">🤔 深読み（15秒・もっと深く読む）</button>
         </div>
-        <div class="sug-legend"><span class="sug-mark sug-mark-0">◎</span>そのまま使える <span class="sug-mark sug-mark-1">○</span>ほぼ問題なし <span class="sug-mark sug-mark-2">△</span>引き換えあり <span class="sug-mark sug-mark-3">✕</span>おすすめしない　｜　小さい字＝動かすコマ数と点数の変化　｜　マスか案を押すと右に手順</div>
+        <div class="sug-legend"><span class="sug-mark sug-mark-0">◎</span>そのまま使える <span class="sug-mark sug-mark-1">○</span>ほぼ問題なし <span class="sug-mark sug-mark-2">△</span>引き換えあり <span class="sug-mark sug-mark-3">✕</span>おすすめしない　｜　小さい字＝動かすコマ数と点数の変化　｜　マスか案を押すと右に手順　｜　<b id="sug-counts">${pack._summary ? sugCountsText(pack._summary.counts) : '🔍 調べています…'}</b></div>
       </div>
       <div class="sug-cols"><div class="sug-col-l">${matrixHtml}${bestListHtml}</div><div class="sug-col-r">${detailHtml}</div></div>
       <div style="text-align:right;padding:4px 8px">
@@ -10455,11 +10474,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       try {
         pack._chainPending = true; render();
         // 全部のマスを詳しく調べる（作成画面のマスの印と同じ探し方）。おすすめの一覧には、その中の上位8案（1つの曜日は先に2案まで）を出す
-        const all = await chainSuggestions(id, { budgetMs: window.__SUG_DEEP ? 15000 : 3000, maxResults: 400, maxPlans: 400, cancel: () => __openToken !== openPropSuggestions._token || overlay.style.display === 'none' });
+        const sum = await sugSummaryFor(id, { deep: !!window.__SUG_DEEP }); // コマを選んだ時にもう計算していれば、その結果をそのまま使う
+        const all = (await sugAllFor(id, { deep: !!window.__SUG_DEEP })) || [];
+        if (sum) { pack._summary = sum; { const have = new Set(all.map(x => movesKey(x.moves))); for (const k in sum.plans) { const sg = sum.plans[k].sug; if (!all.includes(sg) && !have.has(movesKey(sg.moves))) { all.push(sg); have.add(movesKey(sg.moves)); } } } all.sort((a, b) => (a.isBackToOrigin ? 1 : 0) - (b.isBackToOrigin ? 1 : 0) || a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta); }
         const back = all.filter(x => x.isBackToOrigin), main = all.filter(x => !x.isBackToOrigin);
         const perDay = {}, first = [], rest = []; for (const x of main) { const d = x.moves.find(m => m.id === id).day; if ((perDay[d] = (perDay[d] || 0) + 1) <= 2) first.push(x); else rest.push(x); }
         { const good = first.concat(rest).filter(x => x.grade.rank < 3); if (good.length >= 3) { first.length = 0; rest.length = 0; first.push(...good); } } // ✕ の案は、ほかに案が少ない時だけ一覧に出す
         const top = first.concat(rest).slice(0, 8).sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
+        try { await sugApplyLookahead(id, top.slice(0, 4)); top.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta); } catch (e) { }
         const chain = top.concat(back.slice(0, 1));
         pack._chainPending = false; if (!chain.length && __openToken === openPropSuggestions._token) render();
         if (__openToken !== openPropSuggestions._token || overlay.style.display === 'none') return;
@@ -20799,7 +20821,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.rebuildItems = rebuildMastersFromRaw;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.deepImprove = deepImprove; window.deepImproveUI = deepImproveUI; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.explainProblemCause = explainProblemCause; window.allowProblem = allowProblem; window.unallowProblem = unallowProblem; window.allowedProblemSet = allowedProblemSet; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.applyBlockPlacement = applyBlockPlacement; window.blockPlanTable = blockPlanTable; window.buildCheckWorkbook = buildCheckWorkbook; window.exportCheckExcel = exportCheckExcel; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.rebuildFixedSlots = rebuildFixedSlots; window.fixedSlotsOf = fixedSlotsOf; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
-      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.compareVersionsHTML = compareVersionsHTML; window.whatIfTargets = whatIfTargets; window.buildWhatIf = buildWhatIf; window.openWhatIf = openWhatIf; window.rebuildFromScratch = rebuildFromScratch; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves; window.gradeSuggestion = gradeSuggestion; window.sugRuleCounts = sugRuleCounts; window.sugPlacementsAfter = sugPlacementsAfter; window.sugEnrich = sugEnrich; window.sugLookahead = sugLookahead; window.sugDiffText = sugDiffText; window.showCellMarks = showCellMarks; window.cellQuickPlans = cellQuickPlans; window.clearCellMarks = clearCellMarks; window.initCellMarks = initCellMarks; window.cellMarksActive = () => _cmRun;
+      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.compareVersionsHTML = compareVersionsHTML; window.whatIfTargets = whatIfTargets; window.buildWhatIf = buildWhatIf; window.openWhatIf = openWhatIf; window.rebuildFromScratch = rebuildFromScratch; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves; window.gradeSuggestion = gradeSuggestion; window.sugRuleCounts = sugRuleCounts; window.sugPlacementsAfter = sugPlacementsAfter; window.sugEnrich = sugEnrich; window.sugLookahead = sugLookahead; window.sugDiffText = sugDiffText; window.showCellMarks = showCellMarks; window.cellQuickPlans = cellQuickPlans; window.clearCellMarks = clearCellMarks; window.initCellMarks = initCellMarks; window.sugSummaryFor = sugSummaryFor; window.sugAllFor = sugAllFor; window.cellMarksActive = () => _cmRun;
       window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;

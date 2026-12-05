@@ -6,6 +6,35 @@
        2. 持ち時間（通常3秒・深読み15秒）で詳しく調べ直して印を更新（chainSuggestions）
      マスにカーソル → 案の内容（✕ は理由）。クリック → 案をプレビュー、もう一度クリック → 適用（1回の「元に戻す」で戻る）
   ======================= */
+  // 1つのコマについて「全部のマスの案」を1回だけ計算して、マスの印と提案の画面で使い回す（時間割が変わるまで）
+  let _sugAllCache = null, _sugDataVer = 0;
+  function sugDataChanged() { _sugDataVer++; if (_sugAllCache) _sugAllCache.cancelled = true; }
+  function sugAllFor(id, opts = {}) {
+    const deep = !!opts.deep; const c = _sugAllCache;
+    if (c && c.id === id && c.ver === _sugDataVer && !c.cancelled && (c.deep || !deep)) return c.promise;
+    if (c && !c.done) c.cancelled = true; // 計算は一度に1つだけ
+    const e = _sugAllCache = { id, ver: _sugDataVer, deep, cancelled: false, done: false };
+    e.promise = chainSuggestions(id, { budgetMs: deep ? 15000 : 3000, maxResults: 400, maxPlans: 400, lookahead: false, cancel: () => e.cancelled }).then(r => { e.done = true; if (e.cancelled) { if (_sugAllCache === e) _sugAllCache = null; return null; } return r; }, (err) => { if (_sugAllCache === e) _sugAllCache = null; throw err; });
+    return e.promise;
+  }
+  /* 1つのコマの「マスごとの一番良い案」と ◎○△✕ の数。マスの印・プロパティ欄・提案の画面が、この同じ結果を使う
+     戻り値 { id, plans: {曜日|時限: {moves, grade, sug}}, why: {曜日|時限: ✕の理由}, counts: [◎,○,△,✕], total } */
+  function sugSummaryFor(id, opts = {}) {
+    const deep = !!opts.deep; const p0 = sugAllFor(id, { deep }); const e = _sugAllCache;
+    if (e && e.summary) return e.summary;
+    const make = async () => {
+      const q = cellQuickPlans(id); const res = (await p0); if (!res) return null;
+      const plans = { ...q.plans };
+      for (const s of res) { if (s.isBackToOrigin || !s.grade) continue; const me = s.moves.find(m => m.id === id); const k = me.day + '|' + me.period; const pl = { moves: s.moves, grade: s.grade, sug: s };
+        const o = plans[k]; if (!o || (pl.grade.rank - o.grade.rank || pl.grade.n - o.grade.n || pl.grade.delta - o.grade.delta) <= 0) plans[k] = pl; } // 同じ良さなら、詳しく調べた案のほうを使う（同じ案が2つ並ばないように）
+      for (const k in plans) if (!plans[k].sug) plans[k].sug = sugFromMoves(id, plans[k].moves, plans[k].grade);
+      const cur = state.placements[id]; let total = 0; const counts = [0, 0, 0, 0];
+      for (const d of DAYS) for (let p = 1; p <= maxPeriod(d); p++) { if (cur && cur.day === d && cur.period === p) continue; total++; const pl = plans[d + '|' + p]; counts[pl ? pl.grade.rank : 3]++; }
+      return { id, plans, why: q.why, counts, total, deep };
+    };
+    const pr = make(); if (e && e.id === id) e.summary = pr; return pr;
+  }
+  const sugCountsText = (c) => `◎${c[0]} ○${c[1]} △${c[2]} ✕${c[3]}`;
   let _cmRun = null; // { token, id, plans: {day|p: plan}, pendingKey }
   let _cmToken = 0;
   function cellMarksActive(id) { return _cmRun && _cmRun.id === id ? _cmRun : null; }
@@ -86,13 +115,11 @@
     const run = _cmRun = { token, id, plans: q.plans, why: q.why, done: false, deep: !!opts.deep, pendingKey: null, quickMs: Math.round(performance.now() - t0) };
     _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：仮の印を出しました。詳しく調べています…`);
     await new Promise(r => setTimeout(r, 0)); if (token !== _cmToken) return null;
-    const res = await chainSuggestions(id, { budgetMs: opts.budgetMs ?? (opts.deep ? 15000 : 3000), maxResults: 400, maxPlans: 400, lookahead: false, cancel: () => token !== _cmToken });
-    if (token !== _cmToken) return null;
-    for (const s of res) { if (s.isBackToOrigin || !s.grade) continue; const me = s.moves.find(m => m.id === id); const k = me.day + '|' + me.period; const pl = { moves: s.moves, grade: s.grade, sug: s };
-      const o = run.plans[k]; if (!o || (pl.grade.rank - o.grade.rank || pl.grade.n - o.grade.n || pl.grade.delta - o.grade.delta) < 0) run.plans[k] = pl; }
+    const sum = await sugSummaryFor(id, { deep: !!opts.deep });
+    if (token !== _cmToken || !sum) return null;
+    run.plans = sum.plans; run.why = sum.why; run.counts = sum.counts;
     run.done = true; run.ms = Math.round(performance.now() - t0);
-    const cnt = [0, 0, 0, 0]; for (const k in run.plans) cnt[run.plans[k].grade.rank]++;
-    _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：◎${cnt[0]} ○${cnt[1]} △${cnt[2]} ✕${cnt[3]}（印のない所も✕）　マスにカーソルで内容、クリックでプレビュー`);
+    _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：${sugCountsText(sum.counts)}　マスにカーソルで内容、クリックでプレビュー`);
     return run;
   }
   // 時間割のマスのクリックとカーソル（選んだコマに印が出ている時だけ）
