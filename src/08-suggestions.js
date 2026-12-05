@@ -1183,6 +1183,10 @@
         (pack[k] || []).forEach(s => { if (s && s.moves && s.moves.length) allSugs.push(s); });
       });
 
+      // どの案にも ◎○△✕ を付ける（一覧と同じ決め方。違反の残る案・強制の案は ✕）
+      { let before = null; for (const sg of allSugs) { if (sg.grade) continue;
+        if ((sg.score || 0) < 0 || /強制/.test(sg.title || '')) sg.grade = { rank: 3, mark: '✕', n: sg.moves.length, delta: null, diff: {}, forced: true };
+        else { try { sg.grade = gradeSuggestion(sg.moves, before ||= sugRuleCounts()); } catch (e) { sg.grade = { rank: 2, mark: '△', n: sg.moves.length, delta: null, diff: {} }; } } } }
       // スロットごとにグループ化: 対象アイテム(id)の移動先をキーにする
       const slotMap = {};  // key "day-period" => { sugs: [...], best: suggestion }
       for (const sg of allSugs) {
@@ -1194,7 +1198,7 @@
       }
       // 各スロット内でスコア降順にソートしベストを設定
       for (const k of Object.keys(slotMap)) {
-        slotMap[k].sugs.sort((a, b) => (a.grade ? a.grade.rank : 9) - (b.grade ? b.grade.rank : 9) || (b.score || 0) - (a.score || 0));
+        slotMap[k].sugs.sort((a, b) => a.grade.rank - b.grade.rank || a.grade.n - b.grade.n || (a.grade.delta ?? 9e9) - (b.grade.delta ?? 9e9) || (b.score || 0) - (a.score || 0));
         slotMap[k].best = slotMap[k].sugs[0];
       }
 
@@ -1217,6 +1221,7 @@
       // マス上の吹き出し: 点数ではなく「どうすれば入るか」を言葉で示す
       const sugCellTip = (d, p, cell, best, depth) => {
         const bad = (best.score || 0) < 0;
+        if (best.grade && !best.grade.forced && best.grade.delta != null) return `${best.grade.mark} ${DAYJP[d]}${p}限: ${depth + 1}コマ動かす。合計 ${best.grade.delta > 0 ? '+' : best.grade.delta < 0 ? '−' : '±'}${Math.abs(best.grade.delta)}点` + (sugDiffText(best.grade.diff) ? `\n${sugDiffText(best.grade.diff)}` : '') + (cell.sugs.length > 1 ? `\n（案${cell.sugs.length}件）` : '') + '\nクリックで手順を表示';
         let how = depth === 0 ? 'そのまま置けます' : depth === 1 ? '他の1コマと入れ替えれば置けます' : `他の${depth}コマを動かせば置けます`;
         if (bad) how = (depth === 0 ? '置けますが' : how.replace('置けます', '置けますが')) + '、重複などの問題が残ります';
         const why = (best.reason || []).slice(0, 2).join(' / ');
@@ -1239,18 +1244,14 @@
             const best = cell.best;
             const depth = (best.moves || []).length - 1; // 0=直接配置, 1=1手玉突き, 2+=複雑
             const hasVio = (best.score || 0) < 0;
-            let mark, className;
-            if (depth === 0 && !hasVio) { mark = '◎'; className = 'mark-perfect'; }
-            else if (depth <= 1 && !hasVio) { mark = '〇'; className = 'mark-good'; }
-            else if (!hasVio) { mark = '△'; className = 'mark-ok'; }
-            else { mark = '△'; className = 'mark-ok'; }
+            const g = best.grade; const mark = g.mark; const className = 'mark-g' + g.rank;
 
             const activeCls = isSelected ? 'active-cell' : '';
             // マークの下に「動かすコマ数」を出す（△でも3コマで済むのか10コマ動くのかが一目で分かるように）
-            const cntBadge = depth >= 2 ? `<span style="font-size:9px;font-weight:800;color:${depth >= 6 ? '#b45309' : '#64748b'};display:block;line-height:1">${depth + 1}コマ</span>` : '';
+            const cntBadge = `<span class="mx-sub">${depth + 1}コマ${g.delta != null && g.delta !== 0 ? ` ${g.delta > 0 ? '+' : '−'}${Math.abs(Math.round(g.delta))}` : ''}</span>`;
             const currentFlag = isCurrent ? '<span style="font-size:9px;vertical-align:top">現</span>' : '';
 
-            matrixTrs += `<td class="idea-matrix-cell js-matrix-cell ${className} ${activeCls}" data-day="${d}" data-per="${p}" title="${escapeAttr(sugCellTip(d, p, cell, best, depth))}">${currentFlag}${mark}${cntBadge}</td>`;
+            matrixTrs += `<td class="idea-matrix-cell js-matrix-cell ${className} ${activeCls}" data-day="${d}" data-per="${p}" title="${escapeAttr(sugCellTip(d, p, cell, best, depth))}">${currentFlag}<span class="mx-mark">${mark}</span>${cntBadge}</td>`;
           }
         }
         matrixTrs += `</tr>`;
@@ -1328,11 +1329,9 @@
           <div class="sug-hint" style="color:#475569;font-size:12px;font-weight:800;flex:1">コマ入れ提案 — ${escapeHtml((state.items[id]?.subj || id).slice(0, 20))}</div>
           <button class="idea-btn" id="idea-btn-deep" style="width:auto;padding:4px 12px;font-size:11px;background:#7c3aed;color:#fff;border:none">🤔 長考（最大8秒・もっと深く読む）</button>
         </div>
-        <div class="sug-hint" style="color:#94a3b8;font-size:11px">◎そのまま置ける　〇入れ替え1回　△数コマ動かせば全員収まる（数字＝動かすコマ数）　×入れない ｜ マスを押すと手順を表示</div>
+        <div class="sug-legend"><span class="sug-mark sug-mark-0">◎</span>そのまま使える <span class="sug-mark sug-mark-1">○</span>ほぼ問題なし <span class="sug-mark sug-mark-2">△</span>引き換えあり <span class="sug-mark sug-mark-3">✕</span>おすすめしない　｜　小さい字＝動かすコマ数と点数の変化　｜　マスか案を押すと右に手順</div>
       </div>
-      ${bestListHtml}
-      ${matrixHtml}
-      ${detailHtml}
+      <div class="sug-cols"><div class="sug-col-l">${matrixHtml}${bestListHtml}</div><div class="sug-col-r">${detailHtml}</div></div>
       <div style="text-align:right;padding:4px 8px">
         <button class="idea-btn btn-cancel" id="idea-btn-cancel" style="width:auto;display:inline-block;padding:6px 16px">閉じる</button>
       </div>
@@ -1499,6 +1498,7 @@
           const seen = new Set(chain.map(c => movesKey(c.moves)));
           pack.linked = chain.concat((pack.linked || []).filter(x => !seen.has(movesKey(x.moves))));
           pack.best = chain; pack._tab = 'best'; // ◎○△✕ の順に並んだ上位の案
+          if (!pack._selDay) { const me0 = chain[0].moves.find(m => m.id === id); if (me0) { pack._selDay = me0.day; pack._selPer = me0.period; pack._selIdx = 0; } } // 何も選んでいなければ、一番良い案の手順を出しておく
           render();
         }
       } catch (e) { console.error('押し出し連鎖の探索', e); }
