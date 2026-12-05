@@ -83,7 +83,7 @@
       for (const id of members[g]) { const s = pos[id]; if (s < 0) continue; n++; const p = slotP[s]; if (p === 1) f++; if (LUNCH && p > LUNCH) a++; dc[slotDay[s]] = (dc[slotDay[s]] || 0) + 1; }
       if (n < 2) return 0;
       let c = 0; const lim = n >= 4 ? 2 : 1; const fbOk = AL.has('fb|' + g); if (!fbOk && f > lim) c += W.fb * (f - lim); if (!fbOk && n >= 4 && f === 2) c += W.fb2; const amax = Math.ceil(n / 2); if (a > amax) c += W.ab * (a - amax);
-      for (const d in dc) if (dc[d] > 1 && !AL.has('sd|' + g + '|' + d)) c += W.sd * (dc[d] - 1);
+      if (!sdExempt(g)) { let ex = 0; for (const d in dc) if (dc[d] > 1 && !AL.has('sd|' + g + '|' + d)) ex += dc[d] - 1; c += W.sd * Math.max(0, ex - Math.max(0, n - days.length)); } // 避けられない重なりは数えない
       const di = days.map((d, i) => dc[d] ? i : -1).filter(i => i >= 0); let adj = 0; for (let i = 1; i < di.length; i++) if (di[i] === di[i - 1] + 1) adj++;
       const mn = di.length <= 3 ? 0 : di.length === 4 ? 2 : 4; if (adj > mn) c += W.spr * (adj - mn);
       return c;

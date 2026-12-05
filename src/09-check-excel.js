@@ -59,7 +59,7 @@
       for (const g in groups) { const a = groups[g]; if (a.length < 2) continue; const lim = a.length >= 4 ? 2 : 1;
         const f = a.filter(id => P[id].period === 1); if (f.length > lim) for (const id of f) { const k = P[id].day + 1; cell[k].color = AL.has('fb|' + g) ? CK.ok : CK.fb; }
         const aft = a.filter(id => L && P[id].period > L); if (aft.length > Math.ceil(a.length / 2)) for (const id of aft) { const k = P[id].day + P[id].period; if (!cell[k].color) cell[k].color = CK.ab; }
-        const dc = {}; for (const id of a) (dc[P[id].day] ||= []).push(id); for (const d in dc) if (dc[d].length > 1) for (const id of dc[d]) cell[d + P[id].period].color = AL.has('sd|' + g + '|' + d) ? CK.ok : CK.sd; }
+        const dc = {}; for (const id of a) (dc[P[id].day] ||= []).push(id); if (!sdExempt(g) && Object.values(dc).reduce((s2, x) => s2 + x.length - 1, 0) > Math.max(0, a.length - days.length)) for (const d in dc) if (dc[d].length > 1) for (const id of dc[d]) cell[d + P[id].period].color = AL.has('sd|' + g + '|' + d) ? CK.ok : CK.sd; }
       for (const d of days) for (const [a2, b2] of _hpPairs(P, c, d)) for (const id of [a2, b2]) { const k = d + P[id].period; if (cell[k] && cell[k].color !== CK.sd) cell[k].color = AL.has('hp|' + c + '|' + d) ? CK.ok : CK.hp; }
       rowsC.push([_ckCell(c, 'F1F5F9', { font: { sz: 9, bold: true } }), ...cols.map(([d, p]) => { const x = cell[d + p]; return x ? _ckCell(x.text, x.color) : _ckCell(''); })]);
     }
@@ -71,7 +71,7 @@
     for (const g of Object.keys(groups).sort((a, b) => a.split('|')[1].localeCompare(b.split('|')[1], 'ja', { numeric: true }))) {
       const a = groups[g]; if (a.length < 2) continue; const lim = a.length >= 4 ? 2 : 1;
       const f = a.filter(id => P[id].period === 1).length, aft = a.filter(id => L && P[id].period > L).length;
-      const dc = {}; for (const id of a) dc[P[id].day] = (dc[P[id].day] || 0) + 1; const sd = Object.values(dc).filter(n => n > 1).length;
+      const dc = {}; for (const id of a) dc[P[id].day] = (dc[P[id].day] || 0) + 1; const sd = sdExempt(g) || Object.values(dc).reduce((s2, x) => s2 + x - 1, 0) <= Math.max(0, a.length - days.length) ? 0 : Object.values(dc).filter(n => n > 1).length;
       const bad = []; if (f > lim) bad.push('1時間目'); if (aft > Math.ceil(a.length / 2)) bad.push('午後'); if (sd) bad.push('同じ日に2回');
       rowsG.push([_ckCell(g.split('|')[1]), _ckCell(ab(a[0])), _ckCell(a.length), _ckCell(f, f > lim ? CK.fb : null), _ckCell(aft, aft > Math.ceil(a.length / 2) ? CK.ab : null), _ckCell(days.filter(d => dc[d]).map(d => DAYJP[d] + (dc[d] > 1 ? '×' + dc[d] : '')).join(' ')), _ckCell(sd, sd ? CK.sd : null), _ckCell(bad.join('・') || 'OK', bad.length ? 'FEE2E2' : 'DCFCE7')]);
     }

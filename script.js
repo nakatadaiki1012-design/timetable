@@ -3248,6 +3248,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
 
   // 学校のルール: 自選（自由選択）は名前の曜日（例: 自由選択(金)→金曜）にしか置けない。時限の決まりは無い（以前は「最後のコマだけ」だった）。
+  // 自選は2コマ続き（月5・月6など）で置くので、「同じ日に2回」には数えない。gk = 授業|クラス
+  function sdExempt(gk) { return /自選|自由選択/.test(String(gk).split('|')[0]); }
   let _jisenCache = null;
   const JISEN_DAY = { '月': 'Mon', '火': 'Tue', '水': 'Wed', '木': 'Thu', '金': 'Fri', '土': 'Sat' };
   function jisenRule(subjKey) {
@@ -4648,7 +4650,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       // 1時間目: 週2〜3回の授業は1回まで、週4回以上は2回まで（ちょうど2回は別のルール fb2 で軽く数える）
       { const lim = o.n >= 4 ? 2 : 1; const ok = AL.has('fb|' + k); if (o.f > lim) { if (ok) al.fb = (al.fb || 0) + o.f - lim; else cnt.fb += o.f - lim; } if (o.n >= 4 && o.f === 2) { if (ok) al.fb2 = (al.fb2 || 0) + 1; else cnt.fb2++; } }
       const amax = Math.ceil(o.n / 2); if (o.a > amax) cnt.ab += o.a - amax;
-      for (const d in o.days) if (o.days[d] > 1) { if (AL.has('sd|' + k + '|' + d)) al.sd = (al.sd || 0) + o.days[d] - 1; else cnt.sd += o.days[d] - 1; }
+      // 同じ日に2回: 週のコマ数が曜日の数より多い授業は、どうしても重なる分（コマ数−曜日の数）を引いて数える
+      if (!sdExempt(k)) { let ex = 0; for (const d in o.days) if (o.days[d] > 1) { if (AL.has('sd|' + k + '|' + d)) al.sd = (al.sd || 0) + o.days[d] - 1; else ex += o.days[d] - 1; } cnt.sd += Math.max(0, ex - Math.max(0, o.n - days.length)); }
       const di = days.map((d, i) => o.days[d] ? i : -1).filter(i => i >= 0);
       let adj = 0; for (let i = 1; i < di.length; i++) if (di[i] === di[i - 1] + 1) adj++;
       const mn = di.length <= 3 ? 0 : di.length === 4 ? 2 : 4; if (adj > mn) cnt.spr += adj - mn;
@@ -8190,7 +8193,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const lim = g.length >= 4 ? 2 : 1; const f = g.filter(id => P[id].period === 1);
       if (f.length > lim) out.push({ kind: 'fb', key: 'fb|' + gk, gk, label: `${nm}の1時間目が${f.length}回（週${g.length}回）`, pieces: f, ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].period === 1).length <= lim, slotOk: (id, d, p) => p !== 1 });
       const dc = {}; for (const id of g) (dc[P[id].day] ||= []).push(id);
-      for (const d in dc) if (dc[d].length > 1) out.push({ kind: 'sd', key: 'sd|' + gk + '|' + d, gk, d, label: `${nm}が${DAYJP[d]}曜に${dc[d].length}回`, pieces: dc[d], ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].day === d).length <= 1, slotOk: (id, d2) => !Object.keys(dc).includes(d2) });
+      const sdEx = Object.values(dc).reduce((a, x) => a + x.length - 1, 0) - Math.max(0, g.length - days.length); // 避けられない重なりを引いた数
+      if (!sdExempt(gk) && sdEx > 0) for (const d in dc) if (dc[d].length > 1) out.push({ kind: 'sd', key: 'sd|' + gk + '|' + d, gk, d, label: `${nm}が${DAYJP[d]}曜に${dc[d].length}回`, pieces: dc[d], ok: (Q) => _groupOf(Q, gk).filter(id => Q[id].day === d).length <= 1, slotOk: (id, d2) => !Object.keys(dc).includes(d2) });
     }
     const hpSeen = new Set();
     for (const id in IT) { const it = IT[id]; if (!/保健/.test(it.subj || '') || !P[id] || !P[id].day || isMeetingItem(it)) continue;
@@ -8537,7 +8541,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       for (const id of members[g]) { const s = pos[id]; if (s < 0) continue; n++; const p = slotP[s]; if (p === 1) f++; if (LUNCH && p > LUNCH) a++; dc[slotDay[s]] = (dc[slotDay[s]] || 0) + 1; }
       if (n < 2) return 0;
       let c = 0; const lim = n >= 4 ? 2 : 1; const fbOk = AL.has('fb|' + g); if (!fbOk && f > lim) c += W.fb * (f - lim); if (!fbOk && n >= 4 && f === 2) c += W.fb2; const amax = Math.ceil(n / 2); if (a > amax) c += W.ab * (a - amax);
-      for (const d in dc) if (dc[d] > 1 && !AL.has('sd|' + g + '|' + d)) c += W.sd * (dc[d] - 1);
+      if (!sdExempt(g)) { let ex = 0; for (const d in dc) if (dc[d] > 1 && !AL.has('sd|' + g + '|' + d)) ex += dc[d] - 1; c += W.sd * Math.max(0, ex - Math.max(0, n - days.length)); } // 避けられない重なりは数えない
       const di = days.map((d, i) => dc[d] ? i : -1).filter(i => i >= 0); let adj = 0; for (let i = 1; i < di.length; i++) if (di[i] === di[i - 1] + 1) adj++;
       const mn = di.length <= 3 ? 0 : di.length === 4 ? 2 : 4; if (adj > mn) c += W.spr * (adj - mn);
       return c;
@@ -11892,7 +11896,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       for (const g in groups) { const a = groups[g]; if (a.length < 2) continue; const lim = a.length >= 4 ? 2 : 1;
         const f = a.filter(id => P[id].period === 1); if (f.length > lim) for (const id of f) { const k = P[id].day + 1; cell[k].color = AL.has('fb|' + g) ? CK.ok : CK.fb; }
         const aft = a.filter(id => L && P[id].period > L); if (aft.length > Math.ceil(a.length / 2)) for (const id of aft) { const k = P[id].day + P[id].period; if (!cell[k].color) cell[k].color = CK.ab; }
-        const dc = {}; for (const id of a) (dc[P[id].day] ||= []).push(id); for (const d in dc) if (dc[d].length > 1) for (const id of dc[d]) cell[d + P[id].period].color = AL.has('sd|' + g + '|' + d) ? CK.ok : CK.sd; }
+        const dc = {}; for (const id of a) (dc[P[id].day] ||= []).push(id); if (!sdExempt(g) && Object.values(dc).reduce((s2, x) => s2 + x.length - 1, 0) > Math.max(0, a.length - days.length)) for (const d in dc) if (dc[d].length > 1) for (const id of dc[d]) cell[d + P[id].period].color = AL.has('sd|' + g + '|' + d) ? CK.ok : CK.sd; }
       for (const d of days) for (const [a2, b2] of _hpPairs(P, c, d)) for (const id of [a2, b2]) { const k = d + P[id].period; if (cell[k] && cell[k].color !== CK.sd) cell[k].color = AL.has('hp|' + c + '|' + d) ? CK.ok : CK.hp; }
       rowsC.push([_ckCell(c, 'F1F5F9', { font: { sz: 9, bold: true } }), ...cols.map(([d, p]) => { const x = cell[d + p]; return x ? _ckCell(x.text, x.color) : _ckCell(''); })]);
     }
@@ -11904,7 +11908,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     for (const g of Object.keys(groups).sort((a, b) => a.split('|')[1].localeCompare(b.split('|')[1], 'ja', { numeric: true }))) {
       const a = groups[g]; if (a.length < 2) continue; const lim = a.length >= 4 ? 2 : 1;
       const f = a.filter(id => P[id].period === 1).length, aft = a.filter(id => L && P[id].period > L).length;
-      const dc = {}; for (const id of a) dc[P[id].day] = (dc[P[id].day] || 0) + 1; const sd = Object.values(dc).filter(n => n > 1).length;
+      const dc = {}; for (const id of a) dc[P[id].day] = (dc[P[id].day] || 0) + 1; const sd = sdExempt(g) || Object.values(dc).reduce((s2, x) => s2 + x - 1, 0) <= Math.max(0, a.length - days.length) ? 0 : Object.values(dc).filter(n => n > 1).length;
       const bad = []; if (f > lim) bad.push('1時間目'); if (aft > Math.ceil(a.length / 2)) bad.push('午後'); if (sd) bad.push('同じ日に2回');
       rowsG.push([_ckCell(g.split('|')[1]), _ckCell(ab(a[0])), _ckCell(a.length), _ckCell(f, f > lim ? CK.fb : null), _ckCell(aft, aft > Math.ceil(a.length / 2) ? CK.ab : null), _ckCell(days.filter(d => dc[d]).map(d => DAYJP[d] + (dc[d] > 1 ? '×' + dc[d] : '')).join(' ')), _ckCell(sd, sd ? CK.sd : null), _ckCell(bad.join('・') || 'OK', bad.length ? 'FEE2E2' : 'DCFCE7')]);
     }

@@ -1347,6 +1347,31 @@ await test('コマの見やすさ: 1行だと読めないほど小さくなる�
   await pg.close2();
 });
 
+await test('自選の2コマ続きと、避けられない重なりは「同じ日に2回」に数えない（点数表・提案の点数・問題の一覧が同じ）', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const mk = (id, subj) => { state.items[id] = { id, subj, subjKey: subj, cls: ['1-1'], teas: ['先生ZZ'], rooms: [], span: 1 }; };
+    mk('__a', '自選(月)'); mk('__b', '自選(月)'); mk('__c', 'テスト科目'); mk('__d', 'テスト科目');
+    const P = { ...state.placements }; const base = ruleScore(P, true).rules.sd.count;
+    P.__a = { day: 'Mon', period: 5 }; P.__b = { day: 'Mon', period: 6 }; const jisen = ruleScore(P, true).rules.sd.count - base;
+    P.__c = { day: 'Tue', period: 5 }; P.__d = { day: 'Tue', period: 6 }; const normal = ruleScore(P, true).rules.sd.count - base;
+    // 週のコマ数が曜日の数より多い授業: どうしても重なる分は数えない（6コマ・5日 → 1回分は数えない）
+    const nd = DAYS.filter(d => maxPeriod(d) > 0); const many = []; for (let i = 0; i <= nd.length; i++) { const id = '__m' + i; state.items[id] = { id, subj: 'テスト多', subjKey: 'テスト多', cls: ['1-1'], teas: ['先生ZY'], rooms: [], span: 1 }; many.push(id); P[id] = { day: nd[i % nd.length], period: i < nd.length ? 2 : 3 }; }
+    const forced = ruleScore(P, true).rules.sd.count - base - normal;
+    P[many[1]] = { day: nd[0], period: 4 }; const extra = ruleScore(P, true).rules.sd.count - base - normal;
+    const keep = state.placements; state.placements = P; invalidateIndex();
+    const eng = Math.abs(createSugEngine(P).cost() - ruleScore(P)) < 0.6;
+    const probs = listRuleProblems().filter(p => p.kind === 'sd' && p.pieces.some(id => /^__[a-d]/.test(id))).map(p => p.pieces.join());
+    state.placements = keep; for (const id of ['__a', '__b', '__c', '__d', ...many]) delete state.items[id]; invalidateIndex();
+    return { jisen, normal, eng, probs, forced, extra };
+  });
+  assert(r.jisen === 0 && r.normal === 1, '数え方が違う: ' + JSON.stringify(r));
+  assert(r.forced === 0 && r.extra === 1, '避けられない重なりの数え方が違う: ' + JSON.stringify(r));
+  assert(r.eng, '提案の点数が点数表と合わない');
+  assert(r.probs.length === 1 && /__c/.test(r.probs[0]), '問題の一覧: ' + JSON.stringify(r.probs));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
