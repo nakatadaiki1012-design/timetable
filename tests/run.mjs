@@ -1267,9 +1267,12 @@ await test('提案の一覧: ⭐おすすめに ◎○△✕ と「○コマ動�
   const r = await pg.evaluate(() => [...document.querySelectorAll('#sug-popup-overlay .sug-best-row')].map(e => e.textContent.trim()));
   assert(r.length >= 1 && r.length <= 9, '案の数: ' + r.length);
   const main = r.filter(t => !/元の場所/.test(t));
-  assert(main.every(t => /^[◎○△✕]\s*\d+コマ動かす：.+合計/.test(t)), '見出しの形が違う: ' + JSON.stringify(main));
+  assert(main.every(t => /^[◎○△✕]\s*.{1,3}へ\s*\d+コマ動かす：.+合計/.test(t)), '見出しの形が違う: ' + JSON.stringify(main));
   const rk = main.map(t => '◎○△✕'.indexOf(t[0]));
   assert(rk.every((x, i) => !i || rk[i - 1] <= x), '印の順に並んでいない: ' + rk);
+  // 一覧には、同じ行き先（曜日・時限）の案が2つ以上並ばない
+  const dests = await pg.evaluate(() => [...document.querySelectorAll('#sug-popup-overlay .sug-best-row')].map(e => e.dataset.dest).filter(Boolean));
+  assert(new Set(dests).size === dests.length, '同じ行き先の案が並んでいる: ' + dests.join(' '));
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });

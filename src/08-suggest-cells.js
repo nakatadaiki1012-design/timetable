@@ -23,7 +23,7 @@
     const deep = !!opts.deep; const p0 = sugAllFor(id, { deep }); const e = _sugAllCache;
     if (e && e.summary) return e.summary;
     const make = async () => {
-      const q = cellQuickPlans(id); const res = (await p0); if (!res) return null;
+      const q = opts.quick || cellQuickPlans(id); const res = (await p0); if (!res) return null; await new Promise(r => setTimeout(r, 0)); // 速い方法の結果は、もう計算してあれば使い回す
       const plans = { ...q.plans };
       for (const s of res) { if (s.isBackToOrigin || !s.grade) continue; const me = s.moves.find(m => m.id === id); const k = me.day + '|' + me.period; const pl = { moves: s.moves, grade: s.grade, sug: s };
         const o = plans[k]; if (!o || (pl.grade.rank - o.grade.rank || pl.grade.n - o.grade.n || pl.grade.delta - o.grade.delta) <= 0) plans[k] = pl; } // 同じ良さなら、詳しく調べた案のほうを使う（同じ案が2つ並ばないように）
@@ -87,7 +87,7 @@
     const E = createSugEngine(); for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true;
     const orig = {}; for (const x of E.ids) orig[x] = E.pos[x];
     const start = orig[id]; if (start >= 0) E.move(id, -1);
-    const before = sugRuleCounts(); const plans = {}, why = {}, whyShort = {};
+    const before = sugRuleCounts(); const plans = {}, why = {}, whyShort = {}; const origin0 = sugOriginOf(id);
     for (let s = 0; s < E.S; s++) {
       const k = E.slotDay[s] + '|' + E.slotP[s]; if (s === start) continue;
       const st = E.staticSlots(id); const cf = st[s] ? E.conflicts(id, s) : null;
@@ -100,8 +100,9 @@
         else ms = _sugMovesOf(E, orig);
         E.undoTo(m0);
       }
-      if (ms && ms.length) plans[k] = { moves: ms, grade: gradeSuggestion(ms, before), quick: true };
-      else { why[k] = _cmWhy(E, id, s); whyShort[k] = _cmWhyShort(E, id, s); }
+      if (ms && ms.length && sugIsNoChange(ms, id, origin0)) { ms = null; why[k] = '同じ授業どうしの入れ替えになり、時間割は変わりません'; whyShort[k] = '変わらない'; } // 何も変わらない案は出さない
+      else if (ms && ms.length) plans[k] = { moves: ms, grade: gradeSuggestion(ms, before), quick: true };
+      else if (!why[k]) { why[k] = _cmWhy(E, id, s); whyShort[k] = _cmWhyShort(E, id, s); }
     }
     return { plans, why, whyShort, E };
   }
@@ -137,7 +138,8 @@
     const run = _cmRun = { token, id, plans: q.plans, why: q.why, whyShort: q.whyShort, done: false, deep: !!opts.deep, pendingKey: null, quickMs: Math.round(performance.now() - t0) };
     _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：仮の印を出しました。詳しく調べています…`);
     await new Promise(r => setTimeout(r, 0)); if (token !== _cmToken) return null;
-    const sum = await sugSummaryFor(id, { deep: !!opts.deep });
+    const sum = await sugSummaryFor(id, { deep: !!opts.deep, quick: q });
+    await new Promise(r => setTimeout(r, 0)); // 印を描く前に、いったん画面に返す（固まる時間を短くする）
     if (token !== _cmToken || !sum) return null;
     run.plans = sum.plans; run.why = sum.why; run.whyShort = sum.whyShort; run.counts = sum.counts;
     run.done = true; run.ms = Math.round(performance.now() - t0);
