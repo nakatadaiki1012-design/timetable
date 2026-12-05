@@ -2844,6 +2844,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   function markDirty(reason = '') {
     state.autosave.dirty = true;
     updateAutosaveUI();
+    try { if (_cmRun) clearCellMarks(); } catch (e) { } // 時間割が変わったら、マスの印は古くなるので消す
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 900);
   }
@@ -6710,7 +6711,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       ev.dataTransfer.setData('text/plain', id);
       try { ev.dataTransfer.setData('id', id); } catch { }
       ev.dataTransfer.effectAllowed = 'move';
-      setTimeout(() => highlightValidSlots(id), 0);
+      setTimeout(() => { highlightValidSlots(id); try { scheduleCellMarks(id); } catch (e) { } }, 0);
     };
     el.ondragend = () => {
       window._dragPending = false;
@@ -6867,6 +6868,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     if (!id) clearValidSlots();  // Fix: clear arrows when deselecting
     state.ui.selectedId = id || null;
     state.ui.selectedFrom = from;
+    try { scheduleCellMarks(id); } catch (e) { } // 選んだコマを置けるマスに ◎○△✕
     renderProp();
     // 表は作り直さず、選択の印だけ付け替える（表がまだ無い時だけ作る）
     let fast = false;
@@ -8283,6 +8285,128 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
 
   /* =======================
+     マスごとの ◎○△✕（PROMPT_suggest2 B）
+     コマを選ぶと（ドラッグ中も）、時間割の各マスに「そのマスに置く一番良い案」の印を出す
+       1. 速い方法（そのまま置ける・押し出したコマ1つの行き先）で全マスに仮の印（0.5秒以内）
+       2. 持ち時間（通常3秒・深読み15秒）で詳しく調べ直して印を更新（chainSuggestions）
+     マスにカーソル → 案の内容（✕ は理由）。クリック → 案をプレビュー、もう一度クリック → 適用（1回の「元に戻す」で戻る）
+  ======================= */
+  let _cmRun = null; // { token, id, plans: {day|p: plan}, pendingKey }
+  let _cmToken = 0;
+  function cellMarksActive(id) { return _cmRun && _cmRun.id === id ? _cmRun : null; }
+  function clearCellMarks() {
+    _cmToken++; _cmRun = null;
+    document.querySelectorAll('.cm-badge').forEach(e => e.remove());
+    document.querySelectorAll('.cm-cell').forEach(e => e.classList.remove('cm-cell', 'cm-pending'));
+    document.getElementById('cm-tip')?.remove(); document.getElementById('cm-status')?.remove();
+    try { clearSuggestionArrows(); } catch (e) { }
+  }
+  function _cmTds(it) {
+    const out = []; const mode = state.ui.viewMode;
+    document.querySelectorAll('#grid tbody tr[data-row]').forEach(tr => { if (isRelevantRowByMode(tr, it, mode)) tr.querySelectorAll('td[data-day][data-p]').forEach(td => out.push(td)); });
+    return out;
+  }
+  // ✕ の理由
+  function _cmWhy(E, id, s) {
+    const it = state.items[id], d = E.slotDay[s], p = E.slotP[s];
+    if (!E.staticSlots(id)[s]) { const b = staticBlocks(it, d, p); return b.length ? b.slice(0, 2).join('／') : 'この時間には置けません'; }
+    const cf = E.conflicts(id, s) || new Set();
+    const lk = [...cf].filter(o => E.locked[o]);
+    if (lk.length) { const o = state.items[lk[0]]; return `${isFixedSubjectItem(o) ? '固定コマ' : 'ロックしたコマ'}（${o.subj}${o.cls && o.cls.length ? ' ' + o.cls.join(',') : ''}）とぶつかる`; }
+    const cls = (it.cls || []).filter(c => [...cf].some(o => (state.items[o].cls || []).includes(c)));
+    if (cls.length) return `${cls.join(',')}はこの時間に空きがなく、ぶつかる ${cf.size}コマを動かしても収まる形が見つかりません`;
+    return `ぶつかる ${cf.size}コマ（先生の授業）を動かしても収まる形が見つかりません`;
+  }
+  // 速い方法: そのまま置ける／ぶつかるコマ1つを一番良い空きへ
+  function cellQuickPlans(id) {
+    const E = createSugEngine(); for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true;
+    const orig = {}; for (const x of E.ids) orig[x] = E.pos[x];
+    const start = orig[id]; if (start >= 0) E.move(id, -1);
+    const before = sugRuleCounts(); const plans = {}, why = {};
+    for (let s = 0; s < E.S; s++) {
+      const k = E.slotDay[s] + '|' + E.slotP[s]; if (s === start) continue;
+      const st = E.staticSlots(id); const cf = st[s] ? E.conflicts(id, s) : null;
+      let ms = null;
+      if (cf && ![...cf].some(o => E.locked[o]) && cf.size <= 1) {
+        const m0 = E.mark(); for (const o of cf) E.move(o, -1); E.move(id, s);
+        if (cf.size === 1) { const b = [...cf][0], sb = E.staticSlots(b); let best = -1, bc = Infinity;
+          for (let s2 = 0; s2 < E.S; s2++) { if (!sb[s2] || s2 === orig[b]) continue; const c2 = E.conflicts(b, s2); if (!c2 || c2.size) continue; const m = E.mark(); E.move(b, s2); const c = E.cost(); E.undoTo(m); if (c < bc) { bc = c; best = s2; } }
+          if (best >= 0) { E.move(b, best); ms = _sugMovesOf(E, orig); } }
+        else ms = _sugMovesOf(E, orig);
+        E.undoTo(m0);
+      }
+      if (ms && ms.length) plans[k] = { moves: ms, grade: gradeSuggestion(ms, before), quick: true };
+      else why[k] = _cmWhy(E, id, s);
+    }
+    return { plans, why, E };
+  }
+  function _cmPaint(run) {
+    const it = state.items[run.id]; if (!it) return;
+    for (const td of _cmTds(it)) {
+      const k = td.dataset.day + '|' + td.dataset.p; const pl = run.plans[k];
+      const cur = state.placements[run.id]; if (cur && cur.day === td.dataset.day && cur.period === +td.dataset.p) continue;
+      td.querySelector('.cm-badge')?.remove(); td.querySelector('.slot-grade-badge')?.remove();
+      const b = document.createElement('div'); const rank = pl ? pl.grade.rank : 3;
+      b.className = 'cm-badge cm-' + rank + (run.done ? '' : ' cm-prov'); b.textContent = SUG_MARKS[rank] + (pl && pl.grade.n > 1 ? pl.grade.n : '');
+      td.classList.add('cm-cell'); td.style.position = 'relative'; td.appendChild(b);
+    }
+  }
+  function _cmTipText(run, k) {
+    const pl = run.plans[k]; const [d, p] = k.split('|');
+    if (!pl) return `✕ ${DAYJP[d]}${p}限：${run.why[k] || (run.done ? '収まる形が見つかりません' : '調べています…')}`;
+    const g = pl.grade; const others = pl.moves.filter(m => m.id !== run.id);
+    return `${g.mark} ${DAYJP[d]}${p}限：${g.n}コマ動かす。合計 ${g.delta > 0 ? '+' : g.delta < 0 ? '−' : '±'}${Math.abs(g.delta)}点` + (sugDiffText(g.diff) ? `\n${sugDiffText(g.diff)}` : '') + (others.length ? '\n' + others.slice(0, 4).map(sugMoveLabel).join('\n') + (others.length > 4 ? '\n…' : '') : '') + `\n${run.pendingKey === k ? 'もう一度クリックで適用' : 'クリックでプレビュー'}`;
+  }
+  function _cmStatus(run, text) {
+    let el = document.getElementById('cm-status');
+    if (!el) { el = document.createElement('div'); el.id = 'cm-status'; el.className = 'cm-status no-print'; document.body.appendChild(el); }
+    el.innerHTML = `<span>${escapeHtml(text)}</span>${run.done && !run.deep ? '<button type="button" id="cm-deep">🤔 深読み（15秒）</button>' : ''}<button type="button" id="cm-off" title="印を消す">×</button>`;
+    el.querySelector('#cm-deep')?.addEventListener('click', () => showCellMarks(run.id, { deep: true }));
+    el.querySelector('#cm-off').addEventListener('click', () => clearCellMarks());
+  }
+  async function showCellMarks(id, opts = {}) {
+    clearCellMarks(); if (!id || !state.items[id] || (state.placements[id] && state.placements[id].locked) || state.ui.cellMarks === false) return null;
+    const token = ++_cmToken; const t0 = performance.now();
+    const q = cellQuickPlans(id);
+    const run = _cmRun = { token, id, plans: q.plans, why: q.why, done: false, deep: !!opts.deep, pendingKey: null, quickMs: Math.round(performance.now() - t0) };
+    _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：仮の印を出しました。詳しく調べています…`);
+    await new Promise(r => setTimeout(r, 0)); if (token !== _cmToken) return null;
+    const res = await chainSuggestions(id, { budgetMs: opts.budgetMs ?? (opts.deep ? 15000 : 3000), maxResults: 400, maxPlans: 400, lookahead: false, cancel: () => token !== _cmToken });
+    if (token !== _cmToken) return null;
+    for (const s of res) { if (s.isBackToOrigin || !s.grade) continue; const me = s.moves.find(m => m.id === id); const k = me.day + '|' + me.period; const pl = { moves: s.moves, grade: s.grade, sug: s };
+      const o = run.plans[k]; if (!o || (pl.grade.rank - o.grade.rank || pl.grade.n - o.grade.n || pl.grade.delta - o.grade.delta) < 0) run.plans[k] = pl; }
+    run.done = true; run.ms = Math.round(performance.now() - t0);
+    const cnt = [0, 0, 0, 0]; for (const k in run.plans) cnt[run.plans[k].grade.rank]++;
+    _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：◎${cnt[0]} ○${cnt[1]} △${cnt[2]} ✕${cnt[3]}（印のない所も✕）　マスにカーソルで内容、クリックでプレビュー`);
+    return run;
+  }
+  // 時間割のマスのクリックとカーソル（選んだコマに印が出ている時だけ）
+  function _cmTdOf(ev) { const td = ev.target.closest && ev.target.closest('#grid td.cm-cell[data-day][data-p]'); return td && _cmRun ? td : null; }
+  function cellMarkClick(td) {
+    const run = _cmRun; const k = td.dataset.day + '|' + td.dataset.p; const pl = run.plans[k];
+    if (!pl) { flash(_cmTipText(run, k).split('\n')[0]); return true; }
+    if (run.pendingKey === k) { const moves = pl.moves; clearCellMarks(); applySuggestion({ moves, title: '' }); flash(`${pl.grade.mark} ${pl.grade.n}コマ動かしました（元に戻すで戻せます）`); return true; }
+    run.pendingKey = k; document.querySelectorAll('.cm-pending').forEach(e => e.classList.remove('cm-pending')); td.classList.add('cm-pending');
+    try { previewSuggestionMoves(pl.moves); } catch (e) { }
+    return true;
+  }
+  function initCellMarks() {
+    const grid = document.getElementById('grid'); if (!grid || grid._cmInit) return; grid._cmInit = true;
+    grid.addEventListener('click', (ev) => { const td = _cmTdOf(ev); if (!td || state.ui.tool === 'erase' || state.ui.tool === 'lock') return; if (!ev.target.closest('.cm-badge') && _cmRun.pendingKey !== td.dataset.day + '|' + td.dataset.p) return; /* 印を押した時（とプレビュー中のマス）だけ案を使う。ほかは今までどおり */ ev.stopPropagation(); ev.preventDefault(); cellMarkClick(td); }, true);
+    grid.addEventListener('mouseover', (ev) => {
+      const td = _cmTdOf(ev); let tip = document.getElementById('cm-tip');
+      if (!td) { tip?.remove(); return; }
+      if (!tip) { tip = document.createElement('div'); tip.id = 'cm-tip'; tip.className = 'cm-tip'; document.body.appendChild(tip); }
+      tip.textContent = _cmTipText(_cmRun, td.dataset.day + '|' + td.dataset.p);
+      const r = td.getBoundingClientRect(); tip.style.left = Math.min(window.innerWidth - 340, r.right + 6) + 'px'; tip.style.top = Math.max(4, r.top) + 'px';
+    });
+    grid.addEventListener('mouseleave', () => document.getElementById('cm-tip')?.remove());
+  }
+  // 選び直したら、前の計算はすぐ止めて、少し待ってから始める
+  let _cmTimer = null;
+  function scheduleCellMarks(id) { clearTimeout(_cmTimer); if (!id) { clearCellMarks(); return; } if (_cmRun && _cmRun.id === id) return; _cmToken++; _cmTimer = setTimeout(() => { initCellMarks(); showCellMarks(id); }, 150); }
+
+  /* =======================
      提案の土台（速い仕組み）と、押し出し連鎖の探索
      ─ 土台（createSugEngine）
        ・占有表: 先生／クラス／教室 × 枠 → そこにいるコマ。コマが動いた所だけ書き換える
@@ -8467,7 +8591,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     for (let depth = 1; depth < maxDepth && beam.length; depth++) {
       const next = [];
       for (const st of beam) {
-        if (performance.now() - t0 > budget) break;
+        if (performance.now() - t0 > budget || (opts.cancel && opts.cancel())) break;
         replay(st.ops);
         // 置ける枠が一番少ない宙のコマ（MRV）
         let f = st.floating[0], fc = Infinity;
@@ -8536,7 +8660,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       if (res.length) break;
     }
     // 粘る探し方と整え（残りの時間を使い切る）
-    if (!plain) { const left = budget - (performance.now() - t0); if (left > 100) { const st = res.stats; res = await sugEnrich(id, res, { budgetMs: left, slotOk: opts.slotOk }); res.stats = { ...(st || {}), ...res.stats }; } }
+    if (!plain) { const left = budget - (performance.now() - t0); if (left > 100) { const st = res.stats; res = await sugEnrich(id, res, { budgetMs: left, slotOk: opts.slotOk, maxPlans: opts.maxPlans, cancel: opts.cancel }); res.stats = { ...(st || {}), ...res.stats }; } }
     const before = sugRuleCounts();
     const it = state.items[id];
     const origin = sugOriginOf(id); const backToOrigin = [];
@@ -8715,7 +8839,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     slots.sort((a, b) => a[1] - b[1]);
     const per = Math.max(40, (budget * 0.45) / Math.max(1, slots.length));
     for (const [s] of slots) {
-      if (performance.now() > t0 + budget * 0.5) break;
+      if (performance.now() > t0 + budget * 0.5 || (opts.cancel && opts.cancel())) break;
       const cf = [...E.conflicts(id, s)]; for (const o of cf) E.move(o, -1); E.move(id, s);
       let found = false;
       // 2段階の全探索: 押し出されたコマ1つ（または元の枠への入れ替え）
@@ -8734,7 +8858,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const outPlans = new Map();
     const iters = opts.polishIters ?? 300;
     for (let i = 0; i < list.length; i++) {
-      const left = deadline - performance.now(); if (left < 20) { for (const p of list.slice(i)) outPlans.set(keyOf(p.moves), p); break; }
+      const left = deadline - performance.now(); if (left < 20 || (opts.cancel && opts.cancel())) { for (const p of list.slice(i)) outPlans.set(keyOf(p.moves), p); break; }
       const p = list[i]; const m = E.mark(); _sugApply(E, p.moves);
       _sugPolish(E, id, orig, iters, cfg.polishMax, rnd);
       let best = { moves: _sugMovesOf(E, orig), g: E.cost() - base };
@@ -20546,7 +20670,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.rebuildItems = rebuildMastersFromRaw;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.deepImprove = deepImprove; window.deepImproveUI = deepImproveUI; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.explainProblemCause = explainProblemCause; window.allowProblem = allowProblem; window.unallowProblem = unallowProblem; window.allowedProblemSet = allowedProblemSet; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.applyBlockPlacement = applyBlockPlacement; window.blockPlanTable = blockPlanTable; window.buildCheckWorkbook = buildCheckWorkbook; window.exportCheckExcel = exportCheckExcel; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.rebuildFixedSlots = rebuildFixedSlots; window.fixedSlotsOf = fixedSlotsOf; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
-      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.compareVersionsHTML = compareVersionsHTML; window.whatIfTargets = whatIfTargets; window.buildWhatIf = buildWhatIf; window.openWhatIf = openWhatIf; window.rebuildFromScratch = rebuildFromScratch; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves; window.gradeSuggestion = gradeSuggestion; window.sugRuleCounts = sugRuleCounts; window.sugPlacementsAfter = sugPlacementsAfter; window.sugEnrich = sugEnrich; window.sugLookahead = sugLookahead; window.sugDiffText = sugDiffText;
+      window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.compareVersionsHTML = compareVersionsHTML; window.whatIfTargets = whatIfTargets; window.buildWhatIf = buildWhatIf; window.openWhatIf = openWhatIf; window.rebuildFromScratch = rebuildFromScratch; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves; window.gradeSuggestion = gradeSuggestion; window.sugRuleCounts = sugRuleCounts; window.sugPlacementsAfter = sugPlacementsAfter; window.sugEnrich = sugEnrich; window.sugLookahead = sugLookahead; window.sugDiffText = sugDiffText; window.showCellMarks = showCellMarks; window.cellQuickPlans = cellQuickPlans; window.clearCellMarks = clearCellMarks; window.initCellMarks = initCellMarks; window.cellMarksActive = () => _cmRun;
       window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;

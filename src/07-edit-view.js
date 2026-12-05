@@ -1069,7 +1069,7 @@
       ev.dataTransfer.setData('text/plain', id);
       try { ev.dataTransfer.setData('id', id); } catch { }
       ev.dataTransfer.effectAllowed = 'move';
-      setTimeout(() => highlightValidSlots(id), 0);
+      setTimeout(() => { highlightValidSlots(id); try { scheduleCellMarks(id); } catch (e) { } }, 0);
     };
     el.ondragend = () => {
       window._dragPending = false;
@@ -1226,6 +1226,7 @@
     if (!id) clearValidSlots();  // Fix: clear arrows when deselecting
     state.ui.selectedId = id || null;
     state.ui.selectedFrom = from;
+    try { scheduleCellMarks(id); } catch (e) { } // 選んだコマを置けるマスに ◎○△✕
     renderProp();
     // 表は作り直さず、選択の印だけ付け替える（表がまだ無い時だけ作る）
     let fast = false;
