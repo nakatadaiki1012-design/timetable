@@ -8087,6 +8087,20 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         await ejectFillUI({ budgetMs: opts.fillMs ?? 30000, exclude: stock0 });
         keepOut(); rerenderAll();
       }
+      // 5b. それでも残ったコマは、1つずつ「何コマか動かせば収まる案」を粘って探して入れる（提案と同じ探し方）
+      for (let pass = 0; pass < 2 && left() > 0 && !run.stop; pass++) {
+        const rest = Object.keys(state.items).filter(id => !stock0.includes(id) && !(state.placements[id] && state.placements[id].day));
+        for (const id of rest) {
+          if (run.stop) break;
+          show(`🔁 5/6 残りを詰めています…（あと ${left()}コマを1つずつ）`);
+          const sugs = (await chainSuggestions(id, { budgetMs: opts.leftoverMs ?? 4000, lookahead: false })).filter(x => !x.isBackToOrigin && !x.moves.some(m => stock0.includes(m.id)));
+          const best = sugs[0]; if (!best) continue;
+          for (const m of best.moves) state.placements[m.id] = null;
+          for (const m of best.moves) state.placements[m.id] = { day: m.day, period: m.period, locked: false };
+          invalidateIndex();
+        }
+        keepOut(); rerenderAll();
+      }
       if (run.stop) return { stopped: true };
       // 6. じっくり改善
       if (minutes > 0) { show(`🔁 6/6 じっくり改善（${minutes}分）…`); await deepImproveUI(minutes); }
