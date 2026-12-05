@@ -7561,3 +7561,22 @@ body:not(.stock-top):not(.mobile) #stock-list .stock-sep { padding: 4px 10px; fo
 #prop-body .prop-actions .sec { background: #fff; color: #0f172a; border: 1px solid #cbd5e1; }
 #prop-body .prop-actions .sec:hover { background: #f1f5f9; }
 body:not(.stock-top):not(.mobile) #stock-list .stock-sep { background: #e2e8f0 !important; color: #0f172a !important; box-shadow: none; } body:not(.stock-top):not(.mobile) #stock-list .stock-sep .cnt { color: #475569 !important; }
+/* ── 提案の画面: 左に表とおすすめ、右に手順。表の印は一覧と同じ ◎○△✕ ── */
+#sug-popup-box .sug-cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+#sug-popup-box .sug-col-r { position: sticky; top: 0; }
+@media (max-width: 900px) { #sug-popup-box .sug-cols { grid-template-columns: 1fr; } }
+#sug-popup-box .sug-legend { font-size: 12px; color: #475569; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: 2px 0 8px; }
+#sug-popup-box .sug-legend .sug-mark { font-size: 13px; margin: 0 2px 0 6px; }
+#sug-popup-box .idea-matrix-cell .mx-mark { display: block; font-size: 17px; font-weight: 900; line-height: 1.1; }
+#sug-popup-box .idea-matrix-cell .mx-sub { display: block; font-size: 10px; font-weight: 700; line-height: 1.1; opacity: .85; }
+#sug-popup-box .idea-matrix-cell.mark-g0 { background: #dcfce7; color: #15803d; }
+#sug-popup-box .idea-matrix-cell.mark-g1 { background: #dbeafe; color: #1d4ed8; }
+#sug-popup-box .idea-matrix-cell.mark-g2 { background: #fef3c7; color: #b45309; }
+#sug-popup-box .idea-matrix-cell.mark-g3 { background: #fee2e2; color: #b91c1c; }
+#sug-popup-box .idea-matrix-cell.active-cell { outline: 3px solid #2563eb; outline-offset: -3px; }
+#sug-popup-box .idea-matrix-cell.js-matrix-cell:hover { filter: brightness(.95); }
+#sug-popup-box .sug-best-list { margin: 8px 0 0; }
+#sug-popup-box .sug-best-row { font-size: 12.5px; padding: 6px 10px; }
+#sug-popup-box .sug-best-row.on { box-shadow: inset 3px 0 0 #2563eb; }
+#sug-popup-box .idea-detail-title { font-size: 14px; line-height: 1.4; }
+#sug-popup-box .idea-detail-header { flex-wrap: wrap; row-gap: 4px; } #sug-popup-box .idea-detail-title { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; flex: 1 1 100%; }
