@@ -200,7 +200,7 @@
           expanded++;
         }
         E.undoTo(root);
-        if (performance.now() - lastYield > 40) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); }
+        if (performance.now() - lastYield > 20) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); }
       }
       if (performance.now() - t0 > budget) break;
       next.sort((a, b) => a.f - b.f);
@@ -257,7 +257,8 @@
     const before = sugRuleCounts();
     const it = state.items[id];
     const origin = sugOriginOf(id); const backToOrigin = [];
-    const sorted = res.map(r => {
+    const sorted = []; let lastY = performance.now();
+    for (const r of res) { if (performance.now() - lastY > 20) { await new Promise(rr => setTimeout(rr, 0)); lastY = performance.now(); } if (opts.cancel && opts.cancel()) break; sorted.push((() => {
       // 最後にもう一度、今までの判定（validatePlacement）で確かめる
       const backup = {}; for (const m of r.moves) backup[m.id] = state.placements[m.id];
       for (const m of r.moves) state.placements[m.id] = null;
@@ -284,7 +285,8 @@
           gr.delta < 0 ? `👍 ルールの点数が ${-gr.delta} 点良くなります` : gr.delta > 0 ? `△ ルールの点数が ${gr.delta} 点増えます` : 'ルールの点数は変わりません', ...(sugDiffText(gr.diff) ? [sugDiffText(gr.diff)] : [])],
         moves: r.moves, noStock: true, chainDepth: others.length, isChain: true, deltaScore: gr.delta,
       };
-    }).filter(Boolean);
+    })()); }
+    for (let i = sorted.length - 1; i >= 0; i--) if (!sorted[i]) sorted.splice(i, 1);
     // 並べ方: 印 → 動かす数 → 点数。同じ曜日ばかりにならないよう、1つの曜日は2案までを先に
     sorted.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
     const want = opts.maxResults ?? 8, perDay = {}, first = [], rest = [];

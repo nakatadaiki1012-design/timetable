@@ -75,3 +75,20 @@ export async function runPick(pg, { n = 30, budgetMs = 2500, plain = false, seed
     return { 方法: plain ? '前の提案' : '新しい提案', コマ: pick.length, 案0件: r.zero, '◎': r.marks['◎'], '○': r.marks['○'], '△': r.marks['△'], '✕': r.marks['✕'], 案の数平均: +(r.count / pick.length).toFixed(1), 動かす数平均: r.has ? +(r.moves / r.has).toFixed(1) : null, '時間s': +(r.ms / pick.length / 1000).toFixed(2), 違反: r.viol };
   }, { n, budgetMs, plain, seed });
 }
+
+/* マスの印の速さ（PROMPT_suggest2 E）: n個のコマについて、最初の印まで・全部の印まで・画面が一番長く固まった時間 */
+export async function runCellSpeed(pg, { n = 5, deep = false } = {}) {
+  return pg.evaluate(async ({ n, deep }) => {
+    const ids = Object.keys(state.items).filter(x => state.placements[x] && state.placements[x].day && !state.placements[x].locked && !isFixedSubjectItem(state.items[x]) && !isMeetingItem(state.items[x]));
+    const rows = [];
+    for (let i = 0; i < n; i++) {
+      const id = ids[Math.floor((i + 0.5) * ids.length / n)];
+      let maxGap = 0, last = performance.now(), on = true; const tick = () => { const t = performance.now(); maxGap = Math.max(maxGap, t - last); last = t; if (on) setTimeout(tick, 0); }; setTimeout(tick, 0);
+      const t0 = performance.now(); initCellMarks(); const p = showCellMarks(id, { deep }); const first = performance.now() - t0; const run = await p; on = false;
+      const cnt = [0, 0, 0, 0]; for (const k in (run ? run.plans : {})) cnt[run.plans[k].grade.rank]++;
+      rows.push({ コマ: state.items[id].subj + '(' + state.items[id].cls.join(',') + ')', '最初の印ms': Math.round(first), '全部の印ms': Math.round(performance.now() - t0), '一番長く固まったms': Math.round(maxGap), '◎○△の数': cnt.slice(0, 3).join('/') });
+      clearCellMarks();
+    }
+    return rows;
+  }, { n, deep });
+}

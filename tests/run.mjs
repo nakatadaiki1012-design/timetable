@@ -9,7 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from 'playwright-core';
-import { runBench } from './bench-lib.mjs';
+import { runBench, runCellSpeed } from './bench-lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIX = path.join(ROOT, 'tests', 'fixtures');
@@ -1303,6 +1303,26 @@ await test('マスの ◎○△✕: コマを選ぶと仮の印が0.5秒以内�
   assert(await pg.evaluate(([id, d, p]) => state.placements[id] && state.placements[id].day === d && state.placements[id].period === +p, [id, d, p]), '2回目のクリックで適用されない');
   await pg.keyboard.press('Control+z'); await pg.waitForTimeout(300);
   assert(await pg.evaluate((s0) => JSON.stringify(state.placements) === s0, s0), '1回の元に戻すで戻らない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
+await test('マスの印の速さ: 最初の印まで0.5秒以内・全部で4秒以内・計算中も画面が固まらない（一番長くて100ミリ秒未満）・選び直すと前の計算は止まる', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const rows = await runCellSpeed(pg, { n: 3 });
+  for (const r of rows) {
+    assert(r['最初の印ms'] < 500, '最初の印が遅い: ' + JSON.stringify(r));
+    assert(r['全部の印ms'] < 4000, '全部の印が遅い: ' + JSON.stringify(r));
+    assert(r['一番長く固まったms'] < 100, '画面が固まる: ' + JSON.stringify(r));
+  }
+  const stopped = await pg.evaluate(async () => {
+    const ids = Object.keys(state.items).filter(x => state.placements[x] && state.placements[x].day && !state.placements[x].locked && !isFixedSubjectItem(state.items[x]));
+    initCellMarks(); const p1 = showCellMarks(ids[2]); await new Promise(r => setTimeout(r, 200));
+    const t0 = performance.now(); const p2 = showCellMarks(ids[30]); const r1 = await p1; const dt = performance.now() - t0; const r2 = await p2;
+    return { r1: r1, dt, ok2: !!(r2 && r2.done) };
+  });
+  assert(stopped.r1 === null && stopped.dt < 600 && stopped.ok2, '選び直しても前の計算が止まらない: ' + JSON.stringify(stopped));
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });
