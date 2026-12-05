@@ -1388,6 +1388,10 @@ await test('提案の画面: 動く先生の時間割が全員ぶん並び、出
   });
   assert(r.blocks >= 1 && r.want >= 1 && r.got === r.want, '矢印の数が合わない: ' + JSON.stringify(r));
   assert(r.vis === r.blocks, 'スクロールしないと見えない表がある: ' + JSON.stringify(r));
+  // 番号にカーソルを当てると、その矢印だけ濃くなり、ほかは薄くなる
+  await pg.locator('#sug-popup-box .smg-summary[data-ai]').first().hover(); await pg.waitForTimeout(200);
+  const f = await pg.evaluate(() => { const box = document.getElementById('sug-popup-box'); const ai = box.querySelector('.smg-summary.ai-hot')?.dataset.ai; const gs = [...box.querySelectorAll('.smg-a')]; return { ai, hot: gs.filter(g => g.classList.contains('ai-hot')).length, okHot: gs.filter(g => g.classList.contains('ai-hot')).every(g => g.dataset.ai === ai), dim: gs.filter(g => g.classList.contains('ai-dim')).length, n: gs.length }; });
+  assert(f.ai != null && f.hot >= 1 && f.okHot && f.hot + f.dim === f.n, '矢印の強調: ' + JSON.stringify(f));
   // クラスの時間割に切り替えても、矢印が出る
   await pg.click('.js-grid-kind[data-kind=cls]'); await pg.waitForTimeout(400);
   const c = await pg.evaluate(() => { const box = document.getElementById('sug-popup-box'); const blocks = [...box.querySelectorAll('.idea-sug-grids .smg-block')]; return { blocks: blocks.length, cls: blocks.every(b => /🏫/.test(b.querySelector('.smg-title').textContent)), want: blocks.reduce((a, b) => a + JSON.parse(b.querySelector('.smg-wrap').dataset.pairs || '[]').length, 0), got: box.querySelectorAll('svg.smg-arrows path[marker-end]').length }; });
