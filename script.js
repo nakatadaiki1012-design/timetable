@@ -7652,7 +7652,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
      動かさないコマ: ロック済み／「改善で動かさない科目」に入っている科目／在庫のコマ（改善では置かない）
      計算は createSugEngine の占有表と点数の差分で行う（時間割を丸ごと写さないので速い）
   ======================= */
-  const DEFAULT_FIXED_SUBJECTS = ['LHR', '総合的な探究', '自由選択', '体育'];
+  const DEFAULT_FIXED_SUBJECTS = ['LHR', '総合的な探究', '自由選択', '自選', '体育'];
   const _normName = (s) => String(s || '').normalize('NFKC').replace(/\s/g, '');
   function fixedSubjectList() { const v = state.settings && state.settings.fixedSubjects; return Array.isArray(v) ? v : DEFAULT_FIXED_SUBJECTS; }
   // 速くするための覚え書き（AI配置などで何百万回も呼ばれる）。科目の一覧が変わったら作り直す
