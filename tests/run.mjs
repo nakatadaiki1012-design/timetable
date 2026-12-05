@@ -1043,7 +1043,7 @@ await test('軽さ: コマを選ぶ・動かす時に表全体を作り直さず
   // 行に目印を付けておき、操作の後も同じ行が残っているか（作り直されていないか）を見る
   const mark = () => pg.evaluate(() => { document.querySelectorAll('#grid tbody tr').forEach((tr, i) => { tr.__mark = i; }); });
   const kept = () => pg.evaluate(() => { const rows = [...document.querySelectorAll('#grid tbody tr')]; return { rows: rows.length, kept: rows.filter(tr => tr.__mark !== undefined).length }; });
-  const html = () => pg.evaluate(() => [...document.querySelectorAll('#grid tbody tr')].map(tr => tr.outerHTML.replace(/ class=""/g, '').replace(/ style="(font-size: [\d.]+px !important;)?"/g, '')).join('\n'));
+  const html = () => pg.evaluate(() => [...document.querySelectorAll('#grid tbody tr')].map(tr => tr.outerHTML.replace(/ class=""/g, '').replace(/ ?fit2(-tight)?/g, '').replace(/ class=""/g, '').replace(/ style="(font-size: [\d.]+px !important;)? ?(max-height: [\d.]+px !important;)?"/g, '')).join('\n')); // 文字の大きさ合わせ（後から付く）は比べない
   const ids = await pg.evaluate(() => Object.keys(state.items).filter(i => state.placements[i]?.day && state.items[i].cls.length === 1).slice(0, 3));
   await mark();
   await pg.locator(`.timetable .lesson[data-id="${ids[0]}"]`).first().click(); await pg.waitForTimeout(200);
@@ -1323,6 +1323,26 @@ await test('マスの印の速さ: 最初の印まで0.5秒以内・全部で4�
     return { r1: r1, dt, ok2: !!(r2 && r2.done) };
   });
   assert(stopped.r1 === null && stopped.dt < 600 && stopped.ok2, '選び直しても前の計算が止まらない: ' + JSON.stringify(stopped));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
+await test('コマの見やすさ: 1行だと読めないほど小さくなる長い名前は、2行に折り返して8px以上で見せる（コマの大きさは変えない）', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(500);
+  const r = await pg.evaluate(async () => {
+    const key = Object.keys(state.subjectCfg).find(k => Object.values(state.items).some(it => it.subjKey === k && state.placements[Object.keys(state.items).find(id => state.items[id] === it)]?.day)) ;
+    rerenderAll(); await new Promise(r => setTimeout(r, 400)); // 表を描き直した後の大きさと比べる
+    const tid = Object.keys(state.items).find(id => state.items[id].subjKey === key && state.placements[id]?.day && document.querySelector(`#grid .lesson[data-id="${id}"]`)); const h0 = document.querySelector(`#grid .lesson[data-id="${tid}"]`).getBoundingClientRect().height;
+    state.subjectCfg[key] = { ...(state.subjectCfg[key] || {}), abbr: '地理総合' };
+    rerenderAll(); await new Promise(r => setTimeout(r, 400));
+    const els = [...document.querySelectorAll('#grid .lesson .l2')].filter(e => /地理総合/.test(e.textContent));
+    const c = document.querySelector(`#grid .lesson[data-id="${tid}"]`).getBoundingClientRect();
+    return { n: els.length, fit2: els.filter(e => e.classList.contains('fit2')).length, fs: Math.min(...els.map(e => parseFloat(getComputedStyle(e).fontSize))), card: [c.width, c.height], h0, clipped: els.filter(e => e.getBoundingClientRect().bottom > e.closest('.lesson').getBoundingClientRect().bottom + 0.5).length };
+  });
+  assert(r.n > 0 && r.fit2 === r.n, '2行になっていない: ' + JSON.stringify(r));
+  assert(r.fs >= 8, '字が小さい: ' + r.fs);
+  assert(Math.abs(r.card[1] - r.h0) < 1 && !r.clipped, 'コマの大きさが変わったか、下が切れている: ' + JSON.stringify(r));
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });

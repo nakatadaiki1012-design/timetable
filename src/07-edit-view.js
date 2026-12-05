@@ -269,6 +269,15 @@
     // 文字の基準の大きさが変わる設定（密度・文字の大きさ・表示の種類）が変わったら、覚えた値は使わない
     const epoch = (wrap?.dataset.dl || '') + '|' + (state.ui.fontStep || 0) + '|' + (state.ui.viewMode || '') + '|' + (document.body.className || '');
     const writes = [], redo = [];
+    // 1行に入れると読めない大きさ（9px未満）になる時は、コマの中に縦の空きがあれば2行に折り返して大きい字で見せる
+    const cands = [];
+    const fitSize = (el, cw, tw, text) => {
+      const one = Math.floor(el.__fs0 * (cw / tw) * 10) / 10;
+      const n = ((el.classList.contains('l2') && el.firstElementChild ? el.firstElementChild.textContent : text) || '').replace(/\s+/g, '').length; // 下の行は1つ目（教科や先生）だけを2行にする
+      const w = [el, Math.max(MIN, one), false];
+      if (one < 9 && n >= 3) cands.push({ el, one, w, wFit: el.__fs0 * cw / (tw * Math.ceil(n / 2) / n * 1.08) });
+      return w;
+    };
     // 読むだけ（ここでは何も書き換えない。書き換えと読み取りを混ぜると、そのたびに配置計算が走る）
     for (const el of els) {
       const cw = el.clientWidth;
@@ -278,21 +287,36 @@
       if (!cw) continue;
       const known = el.__ep === epoch && el.__txt === text;
       if (known && el.__tw) {                       // 文字の本来の幅を知っている → 計算だけ
-        writes.push([el, cw >= el.__tw - 0.5 ? '' : Math.max(MIN, Math.floor(el.__fs0 * (cw / el.__tw) * 10) / 10)]);
+        writes.push(cw >= el.__tw - 0.5 ? [el, ''] : fitSize(el, cw, el.__tw, text));
       } else if (known && el.__fitW && cw >= el.__fitW) { // 前より広くなっただけで、前も入っていた → そのまま
       } else if (!el.style.fontSize) {                // まだ大きさを変えていない → その場で測れる
         const sw = el.scrollWidth;
         el.__ep = epoch; el.__txt = text;
         if (sw > cw + 0.5) {
           el.__fs0 = parseFloat(getComputedStyle(el).fontSize) || 11; el.__tw = sw; el.__fitW = 0;
-          writes.push([el, Math.max(MIN, Math.floor(el.__fs0 * (cw / sw) * 10) / 10)]);
+          writes.push(fitSize(el, cw, sw, text));
         } else { el.__tw = 0; el.__fitW = cw; }
       } else { redo.push(el); continue; }             // 設定が変わった等 → 大きさを戻して測り直す
       el.__fk = key;
     }
-    for (const [el, fs] of writes) { if (fs === '') el.style.fontSize = ''; else el.style.setProperty('font-size', fs + 'px', 'important'); }
+    if (cands.length) { // コマごとに、いちばん字が小さくなる所から縦の空きを使う
+      const byCard = new Map(); for (const c of cands) { const card = c.el.closest('.lesson'); if (card) (byCard.get(card) || byCard.set(card, []).get(card)).push(c); }
+      for (const [card, list] of byCard) {
+        const blocks = [card.querySelector('.l1'), card.querySelector('.l2')].filter(Boolean);
+        let spare = card.clientHeight - 4 - blocks.reduce((a, x) => a + x.offsetHeight, 0); // 4 = 上下の余白2 + 行の間1 + 丸めの分1（コマの高さを押し広げないため）
+        for (const c of list.sort((a, b) => (b.el.classList.contains('l2') ? 1 : 0) - (a.el.classList.contains('l2') ? 1 : 0) || a.one - b.one)) { // 下の行（教科・先生）を先に
+          const isL2 = c.el.classList.contains('l2'); const blk = isL2 ? c.el : c.el.parentElement; const own = blk.offsetHeight;
+          // 下の行（教科など）を2行にする時は、上の行を少し詰めて場所を作る（.fit2-tight）
+          const l1 = isL2 ? card.querySelector('.l1') : null; const gain = l1 ? Math.max(0, l1.offsetHeight - 9) : 0;
+          const two = Math.floor(Math.min(c.el.__fs0, c.wFit, (own + spare + gain) / 2) * 10) / 10;
+          if (two >= c.one + 1 && two >= 8) { c.w[1] = two; c.w[2] = true; c.w[3] = gain > 0; c.w[4] = own + spare + gain; spare = Math.max(0, spare + gain - (2 * two - own)); }
+        }
+      }
+    }
+    for (const [el, fs, two, tight, maxH] of writes) { if (fs === '') el.style.fontSize = ''; else el.style.setProperty('font-size', fs + 'px', 'important'); el.classList.toggle('fit2', !!two); if (two) el.style.setProperty('max-height', Math.floor(maxH) + 'px', 'important'); else el.style.removeProperty('max-height'); // 高さの上限を決めて、コマを押し広げない
+      const card = el.closest('.lesson'); if (card && el.classList.contains('l2')) card.classList.toggle('fit2-tight', !!tight); }
     if (redo.length) {
-      for (const el of redo) { el.style.fontSize = ''; el.__ep = null; el.__fk = null; }
+      for (const el of redo) { el.style.fontSize = ''; el.style.removeProperty('max-height'); el.classList.remove('fit2'); el.__ep = null; el.__fk = null; }
       queueFitLessonText(); // 次の描画の時に、戻した大きさで測り直す
     }
   }
