@@ -10224,7 +10224,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       // ── 選択中提案の詳細パネル ──
       let detailHtml = '';
       if (selSug) {
-        const miniGridsHtml = buildSugMiniGridHTML(selSug.moves) || '';
+        const miniGridsHtml = buildSugMiniGridHTML(selSug.moves, { max: 12 }) || '';
         const movesListHtml = (selSug.moves || []).map((m, i) => {
           const it_m = state.items[m.id];
           const sc_m = state.subjectCfg[it_m?.subjKey] || {};
@@ -10262,9 +10262,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
               <button class="idea-btn apply ${isForce ? 'apply-force' : ''}" id="idea-btn-apply">${isForce ? '⚠ 強制採用' : '採 用'}</button>
               <button class="idea-btn" id="idea-btn-reason">詳細</button>
             </div>
+            ${miniGridsHtml ? `<div class="idea-sug-grids">${miniGridsHtml}</div>` : ''}
+            <details class="idea-sug-more"><summary>手順の一覧と、点数の内訳</summary>
             ${selSug.reason ? `<div class="idea-sug-reason">${escapeHtml((selSug.reason || []).filter(r => !/→/.test(r) || (selSug.moves || []).length <= 1).join(' · '))}</div>` : ''}
             <div class="idea-sug-moves-list">${movesListHtml || '<div style="padding:8px;color:#94a3b8">移動なし</div>'}</div>
-            ${miniGridsHtml ? `<div class="idea-sug-grids">${miniGridsHtml}</div>` : ''}
+            </details>
           </div>
         `;
       } else if (selKey) {
@@ -10287,6 +10289,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       </div>
     `;
 
+      try { requestAnimationFrame(() => drawSmgArrows(sugBox)); } catch (e) { }
       // ── イベントバインド ──
       sugBox.querySelectorAll('.js-best').forEach(row => {
         row.onclick = () => { const s = bestList[+row.dataset.i]; const me = s && s.moves.find(m => m.id === id); if (!me) return;
@@ -10649,7 +10652,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
    * v42: 提案カード内に表示する簡易個人窓グリッド
    * 関係する教員(最大2名)の時間割をミニ表示し、移動元/先を色付け
    */
-  function buildSugMiniGridHTML(moves) {
+  function buildSugMiniGridHTML(moves, opts = {}) {
     if (!moves || !moves.length) return '';
     try {
       // 関係する教員を収集（最大3名）
@@ -10660,7 +10663,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         for (const t of it.teas || []) { if (!teas.includes(t)) teas.push(t); }
       }
       if (!teas.length) return '';
-      const showTeas = teas.slice(0, 6);
+      const showTeas = teas.slice(0, opts.max || 6);
       const idx = buildIndex();
       const maxP = Math.max(...DAYS.map(d => maxPeriod(d)));
       // 動くコマに通し番号を付ける。「①出」と「①入」のように、同じ番号が同じコマ（下の手順の番号とも同じ）
@@ -10676,7 +10679,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         // この先生のコマについて、出ていくマス・入ってくるマスを集める
         const outAt = new Map(), inAt = new Map();
         const push = (mp, k, v) => { if (!mp.has(k)) mp.set(k, []); mp.get(k).push(v); };
-        const pairs = [];
+        const pairs = []; const arrows = []; // arrows: この先生の表に描く矢印（出るマス → 入るマス）
         for (const m of moves) {
           const it = state.items[m.id];
           if (!it || !(it.teas || []).includes(tea)) continue;
@@ -10684,6 +10687,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           const n = numOf.get(m.id);
           if (fromPlc && fromPlc.day) for (let dp = 0; dp < (it.span || 1); dp++) push(outAt, `${fromPlc.day}|${fromPlc.period + dp}`, { n, it });
           for (let dp = 0; dp < (it.span || 1); dp++) push(inAt, `${m.day}|${m.period + dp}`, { n, it });
+          if (fromPlc && fromPlc.day) arrows.push({ i: moves.indexOf(m), f: `${fromPlc.day}|${fromPlc.period}`, t: `${m.day}|${m.period}` });
           pairs.push({ n, name: `${(state.subjectCfg[it.subjKey]?.abbr || it.subj || '').slice(0, 6)}${(it.cls || []).length ? ' ' + compactClsLabel(it.cls) : ''}`, from: fromPlc && fromPlc.day ? `${DAYJP[fromPlc.day]}${fromPlc.period}` : '在庫', to: `${DAYJP[m.day]}${m.period}` });
         }
 
@@ -10709,7 +10713,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
               style = `background:${col0}28;border-left:3px solid ${col0}`;
               content = escapeHtml(it0 ? lab(it0) : '');
             }
-            rows += `<td class="${cls}" style="${style}">${content}</td>`;
+            rows += `<td class="${cls}" data-k="${k}" style="${style}">${content}</td>`;
           }
           rows += `</tr>`;
         }
@@ -10719,7 +10723,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
 
         return `<div class="smg-block">
         <div class="smg-title smg-title-mover">📋 ${escapeHtml(abbr)} 先生</div>
-        <div style="position:relative">
+        <div class="smg-wrap" style="position:relative" data-pairs="${escapeAttr(JSON.stringify(arrows))}">
           <table class="smg-table">
             <thead><tr><th></th>${DAYS.map(d => `<th>${DAYJP[d]}</th>`).join('')}</tr></thead>
             <tbody>${rows}</tbody>
@@ -10729,6 +10733,33 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       </div>`;
       }).join('') + (teas.length > showTeas.length ? `<div class="smg-more">ほか ${teas.length - showTeas.length} 人の先生も動きます（下の手順に全部出ています）</div>` : '') + '';
     } catch (e) { console.error('buildSugMiniGridHTML error', e); return ''; }
+  }
+  // 小さい時間割の上に、コマの動きを矢印で描く（出るマスの中心 → 入るマスの中心。少し曲げて文字に重なりにくくする）
+  const SMG_ARROW_COLORS = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#be185d', '#4d7c0f'];
+  function drawSmgArrows(root) {
+    if (!root) return;
+    root.querySelectorAll('.smg-wrap[data-pairs]').forEach(wrap => {
+      wrap.querySelector('svg.smg-arrows')?.remove();
+      let pairs = []; try { pairs = JSON.parse(wrap.dataset.pairs || '[]'); } catch (e) { }
+      if (!pairs.length) return;
+      const wr = wrap.getBoundingClientRect(); if (!wr.width) return;
+      const NS = 'http://www.w3.org/2000/svg'; const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('class', 'smg-arrows'); svg.setAttribute('width', wr.width); svg.setAttribute('height', wr.height);
+      svg.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:3';
+      let defs = '', body = '';
+      pairs.forEach((a) => {
+        const f = wrap.querySelector(`td[data-k="${a.f}"]`), t = wrap.querySelector(`td[data-k="${a.t}"]`); if (!f || !t || f === t) return;
+        const fr = f.getBoundingClientRect(), tr = t.getBoundingClientRect();
+        const x1 = fr.left + fr.width / 2 - wr.left, y1 = fr.top + fr.height / 2 - wr.top; let x2 = tr.left + tr.width / 2 - wr.left, y2 = tr.top + tr.height / 2 - wr.top;
+        const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1; const back = Math.min(9, len * 0.25); x2 -= dx / len * back; y2 -= dy / len * back; // 矢印の先は入るマスの少し手前
+        const bend = Math.min(18, len * 0.22); const cx = (x1 + x2) / 2 - dy / len * bend, cy = (y1 + y2) / 2 + dx / len * bend;
+        const col = SMG_ARROW_COLORS[a.i % SMG_ARROW_COLORS.length]; const mid = 'smga' + Math.random().toString(36).slice(2, 8);
+        defs += `<marker id="${mid}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${col}"/></marker>`;
+        const d = `M${x1.toFixed(1)},${y1.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+        body += `<path d="${d}" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" opacity=".9"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linecap="round" marker-end="url(#${mid})"/><circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="3.2" fill="${col}" stroke="#fff" stroke-width="1.2"/>`;
+      });
+      svg.innerHTML = `<defs>${defs}</defs>${body}`; wrap.appendChild(svg);
+    });
   }
   function isSamePositionSuggestion(s) {
     // すべてのmoveが現在位置と同じなら無意味な提案

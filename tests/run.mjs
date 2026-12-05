@@ -1372,6 +1372,26 @@ await test('自選の2コマ続きと、避けられない重なりは「同じ�
   await pg.close2();
 });
 
+await test('提案の画面: 動く先生の時間割が全員ぶん並び、出るマスから入るマスへ矢印が出る（スクロールなしで見える）', async () => {
+  const pg = await openApp();
+  await pg.setViewportSize({ width: 1700, height: 900 });
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const id = await pg.evaluate(() => Object.keys(state.items).filter(x => state.placements[x] && state.placements[x].day && !state.placements[x].locked && !isFixedSubjectItem(state.items[x]))[20]);
+  await pg.evaluate((id) => { openPropSuggestions._chainCount = 0; openPropSuggestions(id); }, id);
+  await pg.waitForFunction(() => openPropSuggestions._chainCount > 0, null, { timeout: 15000 }); await pg.waitForTimeout(500);
+  const r = await pg.evaluate(() => {
+    const box = document.getElementById('sug-popup-box'); const blocks = [...box.querySelectorAll('.idea-sug-grids .smg-block')];
+    const want = blocks.reduce((a, b) => a + JSON.parse(b.querySelector('.smg-wrap').dataset.pairs || '[]').length, 0);
+    const got = box.querySelectorAll('svg.smg-arrows path[marker-end]').length;
+    const bb = box.getBoundingClientRect(); const vis = blocks.filter(b => { const q = b.getBoundingClientRect(); return q.bottom <= Math.min(bb.bottom, innerHeight) + 1 && q.top >= bb.top; }).length;
+    return { blocks: blocks.length, want, got, vis };
+  });
+  assert(r.blocks >= 1 && r.want >= 1 && r.got === r.want, '矢印の数が合わない: ' + JSON.stringify(r));
+  assert(r.vis === r.blocks, 'スクロールしないと見えない表がある: ' + JSON.stringify(r));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
