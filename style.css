@@ -7596,3 +7596,10 @@ body:not(.stock-top):not(.mobile) #stock-list .stock-sep { background: #e2e8f0 !
 #sug-popup-box .idea-sug-grids .smg-table .smg-h { width: 16px; }
 #sug-popup-box .idea-sug-grids .smg-summary { font-size: 11.5px; }
 #sug-popup-box .idea-sug-more { margin-top: 8px; } #sug-popup-box .idea-sug-more > summary { cursor: pointer; font-size: 12px; font-weight: 700; color: #475569; padding: 4px 0; }
+#sug-popup-box .idea-sug-grids .smg-sec { grid-column: 1 / -1; font-size: 12px; font-weight: 800; color: #334155; border-left: 4px solid #2563eb; padding-left: 6px; margin-top: 2px; }
+#sug-popup-box .sug-kind-toggle { display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; font-size: 12px; color: #475569; }
+#sug-popup-box .sug-kind-toggle button { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+#sug-popup-box .sug-kind-toggle button.on { background: #2563eb; border-color: #1d4ed8; color: #fff; }
+#sug-popup-box .idea-sug-grids.kind-cls { grid-template-columns: repeat(auto-fit, minmax(300px, 520px)); }
+#sug-popup-box .idea-sug-grids.kind-cls .smg-table .smg-c, #sug-popup-box .idea-sug-grids.kind-cls .smg-table .smg-fd { height: 40px; font-size: 12px; white-space: normal; line-height: 1.15; }
+#sug-popup-box .idea-sug-grids.kind-cls .smg-summary { display: inline-flex; margin-right: 10px; }

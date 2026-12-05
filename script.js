@@ -10224,7 +10224,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       // ── 選択中提案の詳細パネル ──
       let detailHtml = '';
       if (selSug) {
-        const miniGridsHtml = buildSugMiniGridHTML(selSug.moves, { max: 12 }) || '';
+        const gridKind = pack._gridKind || (state.ui.viewMode === 'class' ? 'cls' : 'tea'); // はじめは、作成画面の表示（教員／クラス）に合わせる
+        const miniGridsHtml = buildSugMiniGridHTML(selSug.moves, (pack._gridKind || (state.ui.viewMode === 'class' ? 'cls' : 'tea')) === 'cls' ? { max: 12, classes: true, maxClasses: 12, noTeachers: true } : { max: 12 }) || '';
         const movesListHtml = (selSug.moves || []).map((m, i) => {
           const it_m = state.items[m.id];
           const sc_m = state.subjectCfg[it_m?.subjKey] || {};
@@ -10262,7 +10263,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
               <button class="idea-btn apply ${isForce ? 'apply-force' : ''}" id="idea-btn-apply">${isForce ? '⚠ 強制採用' : '採 用'}</button>
               <button class="idea-btn" id="idea-btn-reason">詳細</button>
             </div>
-            ${miniGridsHtml ? `<div class="idea-sug-grids">${miniGridsHtml}</div>` : ''}
+            <div class="sug-kind-toggle"><span>見る表：</span><button type="button" class="js-grid-kind ${gridKind === 'tea' ? 'on' : ''}" data-kind="tea">📋 先生の時間割</button><button type="button" class="js-grid-kind ${gridKind === 'cls' ? 'on' : ''}" data-kind="cls">🏫 クラスの時間割</button></div>
+            ${miniGridsHtml ? `<div class="idea-sug-grids kind-${gridKind}">${miniGridsHtml}</div>` : ''}
             <details class="idea-sug-more"><summary>手順の一覧と、点数の内訳</summary>
             ${selSug.reason ? `<div class="idea-sug-reason">${escapeHtml((selSug.reason || []).filter(r => !/→/.test(r) || (selSug.moves || []).length <= 1).join(' · '))}</div>` : ''}
             <div class="idea-sug-moves-list">${movesListHtml || '<div style="padding:8px;color:#94a3b8">移動なし</div>'}</div>
@@ -10291,6 +10293,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
 
       try { requestAnimationFrame(() => drawSmgArrows(sugBox)); } catch (e) { }
       // ── イベントバインド ──
+      sugBox.querySelectorAll('.js-grid-kind').forEach(b => { b.onclick = () => { pack._gridKind = b.dataset.kind; render(); }; });
       sugBox.querySelectorAll('.js-best').forEach(row => {
         row.onclick = () => { const s = bestList[+row.dataset.i]; const me = s && s.moves.find(m => m.id === id); if (!me) return;
           const k = `${me.day}-${me.period}`; pack._selDay = me.day; pack._selPer = me.period; pack._selIdx = Math.max(0, (slotMap[k] ? slotMap[k].sugs : []).indexOf(s)); render(); };
@@ -10668,21 +10671,26 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const maxP = Math.max(...DAYS.map(d => maxPeriod(d)));
       // 動くコマに通し番号を付ける。「①出」と「①入」のように、同じ番号が同じコマ（下の手順の番号とも同じ）
       const numOf = new Map(moves.map((m, i) => [m.id, i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`]));
-      const lab = (it) => {
+      const labT = (it) => {
         const c = (it.cls || []).length ? compactClsLabel(it.cls) : '';
         return c || (state.subjectCfg[it.subjKey]?.abbr || it.subj || '').slice(0, 4);
       };
       const legend = `<div class="smg-legend"><span class="smg-lg smg-lg-out">①出</span>ここから出ていく　<span class="smg-lg smg-lg-in">①入</span>ここへ入ってくる　<span style="color:#64748b">同じ番号が同じコマです（表は動かす前の時間割）</span></div>`;
 
-      return legend + showTeas.map(tea => {
-        const abbr = state.teacherCfg[tea]?.abbr || tea.slice(0, 4);
+      // クラスの時間割も同じ形で出す（opts.classes の時）。kind: 'tea'＝先生の表 / 'cls'＝クラスの表
+      const clsAll = []; if (opts.classes) for (const m of moves) for (const c of (state.items[m.id]?.cls || [])) if (!clsAll.includes(c)) clsAll.push(c);
+      clsAll.sort((a, b) => a.localeCompare(b, 'ja', { numeric: true })); const showCls = clsAll.slice(0, opts.maxClasses || 8);
+      const subjLab = (it) => (state.subjectCfg[it.subjKey]?.abbr || it.subj || '').slice(0, 4);
+      const block = (kind, tea) => {
+        const lab = kind === 'cls' ? subjLab : labT;
+        const abbr = kind === 'cls' ? tea : (state.teacherCfg[tea]?.abbr || tea.slice(0, 4));
         // この先生のコマについて、出ていくマス・入ってくるマスを集める
         const outAt = new Map(), inAt = new Map();
         const push = (mp, k, v) => { if (!mp.has(k)) mp.set(k, []); mp.get(k).push(v); };
         const pairs = []; const arrows = []; // arrows: この先生の表に描く矢印（出るマス → 入るマス）
         for (const m of moves) {
           const it = state.items[m.id];
-          if (!it || !(it.teas || []).includes(tea)) continue;
+          if (!it || !((kind === 'cls' ? it.cls : it.teas) || []).includes(tea)) continue;
           const fromPlc = state.placements[m.id];
           const n = numOf.get(m.id);
           if (fromPlc && fromPlc.day) for (let dp = 0; dp < (it.span || 1); dp++) push(outAt, `${fromPlc.day}|${fromPlc.period + dp}`, { n, it });
@@ -10698,7 +10706,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
             if (p > maxPeriod(d)) { rows += `<td class="smg-fd"></td>`; continue; }
             const k = `${d}|${p}`;
             const outs = outAt.get(k) || [], ins = inAt.get(k) || [];
-            const cellIds = (idx.tea?.[tea]?.[d]?.[p] || []).filter(x => !isSpanFill(x, d, p));
+            const cellIds = ((kind === 'cls' ? idx.cls : idx.tea)?.[tea]?.[d]?.[p] || []).filter(x => !isSpanFill(x, d, p));
             let cls = 'smg-c', style = '', content = '';
             if (ins.length || outs.length) {
               // 入ってくるコマを主に見せる（入るコマが無ければ、出ていくコマを点線で）
@@ -10722,7 +10730,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         ).join('');
 
         return `<div class="smg-block">
-        <div class="smg-title smg-title-mover">📋 ${escapeHtml(abbr)} 先生</div>
+        <div class="smg-title smg-title-mover">${kind === 'cls' ? '🏫 ' + escapeHtml(abbr) : '📋 ' + escapeHtml(abbr) + ' 先生'}</div>
         <div class="smg-wrap" style="position:relative" data-pairs="${escapeAttr(JSON.stringify(arrows))}">
           <table class="smg-table">
             <thead><tr><th></th>${DAYS.map(d => `<th>${DAYJP[d]}</th>`).join('')}</tr></thead>
@@ -10731,7 +10739,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         </div>
         ${summaryHTML}
       </div>`;
-      }).join('') + (teas.length > showTeas.length ? `<div class="smg-more">ほか ${teas.length - showTeas.length} 人の先生も動きます（下の手順に全部出ています）</div>` : '') + '';
+      };
+      if (opts.noTeachers) return legend + showCls.map(c => block('cls', c)).join('') + (clsAll.length > showCls.length ? `<div class="smg-more">ほか ${clsAll.length - showCls.length} クラスも動きます</div>` : '');
+      return legend + (showCls.length ? '<div class="smg-sec">先生の時間割</div>' : '') + showTeas.map(t => block('tea', t)).join('') + (teas.length > showTeas.length ? `<div class="smg-more">ほか ${teas.length - showTeas.length} 人の先生も動きます（下の手順に全部出ています）</div>` : '')
+        + (showCls.length ? '<div class="smg-sec">クラスの時間割</div>' + showCls.map(c => block('cls', c)).join('') + (clsAll.length > showCls.length ? `<div class="smg-more">ほか ${clsAll.length - showCls.length} クラスも動きます</div>` : '') : '');
     } catch (e) { console.error('buildSugMiniGridHTML error', e); return ''; }
   }
   // 小さい時間割の上に、コマの動きを矢印で描く（出るマスの中心 → 入るマスの中心。少し曲げて文字に重なりにくくする）
