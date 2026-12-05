@@ -764,32 +764,6 @@
     const scfg = state.subjectCfg[it.subjKey] || {};
     const tlabels = it.teas.map(t => state.teacherCfg[t]?.abbr || normalizeAbbr(t, 12) || t).join(',');
 
-    // Compute available slots
-    let validCount = 0, swapCount = 0, hardCount = 0;
-    const savedPlc = state.placements[id];
-    state.placements[id] = null;
-    invalidateIndex();
-    for (const day of DAYS) {
-      const mP = maxPeriod(day);
-      for (let p = 1; p <= mP; p++) {
-        if (it.span === 2 && p === mP) continue;
-        const v = validatePlacement(id, day, p, 'safe', null);
-        if (v.blocks.length === 0) validCount++;
-        else {
-          const idx = buildIndex();
-          let hasOcc = false;
-          for (let dp = 0; dp < (it.span || 1); dp++) {
-            for (const t of it.teas || []) { if ((idx.tea?.[t]?.[day]?.[p + dp] || []).length) { hasOcc = true; break; } }
-            for (const c of it.cls || []) { if ((idx.cls?.[c]?.[day]?.[p + dp] || []).length) { hasOcc = true; break; } }
-          }
-          if (hasOcc) swapCount++;
-          else hardCount++;
-        }
-      }
-    }
-    state.placements[id] = savedPlc;
-    invalidateIndex();
-
     // Current violations
     let vioHTML = '';
     if (plc) {
@@ -816,11 +790,7 @@
       ${it.rooms.length ? `<label>教室</label><div>${escapeHtml(it.rooms.join(', '))}</div>` : ''}
     </div>
     ${vioHTML}
-    <div class="prop-slots-status">
-      <div class="slot-stat valid-stat"><span class="slot-label">◎ そのまま</span><span class="slot-count">${validCount}</span></div>
-      <div class="slot-stat swap-stat"><span class="slot-label">○ 入れ替え</span><span class="slot-count">${swapCount}</span></div>
-      <div class="slot-stat hard-stat"><span class="slot-label">△ 難しい</span><span class="slot-count">${hardCount}</span></div>
-    </div>
+    <div class="prop-marks" id="prop-marks" title="このコマを動かせるマスの数（時間割のマスの印・提案の画面と同じ数え方）">${plc && plc.locked ? '<span class="pm-wait">ロック中のコマは動かしません</span>' : '<span class="pm-wait">🔍 動かせるマスを調べています…</span>'}</div>
     <button class="prop-suggest-btn" id="prop-suggest" title="このコマをどこへ動かせるか、◎○△✕の案を出します（コマのダブルクリックと同じ）">💡 動かす案を見る</button>
     <div class="prop-actions">
       <button class="sec" id="prop-reassign" title="この授業の担当の先生を変えます（配置はそのまま）">👤 担当替え</button>
@@ -831,6 +801,9 @@
   `;
     $('#prop-lock').onclick = () => { if (plc) toggleLock(id); else flash('未配置'); };
     $('#prop-suggest').onclick = () => openPropSuggestions(id);
+    // ◎○△✕ の数（マスの印・提案の画面と同じ計算結果を使う）
+    if (!(plc && plc.locked)) { try { sugSummaryFor(id).then(sum => { const el = document.getElementById('prop-marks'); if (!el || !sum || state.ui.selectedId !== id) return;
+      el.innerHTML = sum.counts.map((n, r) => `<span class="pm-cell pm-${r}"><b>${SUG_MARKS[r]}</b>${n}</span>`).join('') + `<span class="pm-note">マスの数</span>`; el.dataset.counts = sum.counts.join(','); }).catch(() => { }); } catch (e) { } }
     $('#prop-reassign').onclick = () => openReassignDialog(id);
     $('#prop-stock').onclick = () => toStock(id);
   }
@@ -1199,6 +1172,7 @@
       // 各スロット内でスコア降順にソートしベストを設定
       for (const k of Object.keys(slotMap)) {
         slotMap[k].sugs.sort((a, b) => a.grade.rank - b.grade.rank || a.grade.n - b.grade.n || (a.grade.delta ?? 9e9) - (b.grade.delta ?? 9e9) || (b.score || 0) - (a.score || 0));
+        { const sp = pack._summary && pack._summary.plans[k.replace('-', '|')]; if (sp) { const i0 = slotMap[k].sugs.indexOf(sp.sug); if (i0 > 0) { slotMap[k].sugs.splice(i0, 1); slotMap[k].sugs.unshift(sp.sug); } } } // マスの印と同じ案を先頭に
         slotMap[k].best = slotMap[k].sugs[0];
       }
 
@@ -1244,7 +1218,10 @@
             const best = cell.best;
             const depth = (best.moves || []).length - 1; // 0=直接配置, 1=1手玉突き, 2+=複雑
             const hasVio = (best.score || 0) < 0;
-            const g = best.grade; const mark = g.mark; const className = 'mark-g' + g.rank;
+            // 印は、マスの印・プロパティ欄と同じ結果（そのマスの一番良い案）。そこに案が無ければ ✕（下の強制の案などは見られる）
+            const sp = pack._summary ? pack._summary.plans[d + '|' + p] : null;
+            const g = pack._summary ? (sp ? sp.grade : { rank: 3, mark: '✕', n: best.grade.n, delta: null, diff: {}, forced: true }) : (pack._chainPending ? { rank: 9, mark: '…', n: best.grade.n, delta: null, diff: {} } : best.grade);
+            const mark = g.mark; const className = g.rank === 9 ? 'mark-wait' : 'mark-g' + g.rank;
 
             const activeCls = isSelected ? 'active-cell' : '';
             // マークの下に「動かすコマ数」を出す（△でも3コマで済むのか10コマ動くのかが一目で分かるように）
@@ -1333,7 +1310,7 @@
           <div class="sug-hint" style="color:#475569;font-size:12px;font-weight:800;flex:1">コマ入れ提案 — ${escapeHtml((state.items[id]?.subj || id).slice(0, 20))}</div>
           <button class="idea-btn" id="idea-btn-deep" style="width:auto;padding:4px 12px;font-size:11px;background:#7c3aed;color:#fff;border:none">🤔 深読み（15秒・もっと深く読む）</button>
         </div>
-        <div class="sug-legend"><span class="sug-mark sug-mark-0">◎</span>そのまま使える <span class="sug-mark sug-mark-1">○</span>ほぼ問題なし <span class="sug-mark sug-mark-2">△</span>引き換えあり <span class="sug-mark sug-mark-3">✕</span>おすすめしない　｜　小さい字＝動かすコマ数と点数の変化　｜　マスか案を押すと右に手順</div>
+        <div class="sug-legend"><span class="sug-mark sug-mark-0">◎</span>そのまま使える <span class="sug-mark sug-mark-1">○</span>ほぼ問題なし <span class="sug-mark sug-mark-2">△</span>引き換えあり <span class="sug-mark sug-mark-3">✕</span>おすすめしない　｜　小さい字＝動かすコマ数と点数の変化　｜　マスか案を押すと右に手順　｜　<b id="sug-counts">${pack._summary ? sugCountsText(pack._summary.counts) : '🔍 調べています…'}</b></div>
       </div>
       <div class="sug-cols"><div class="sug-col-l">${matrixHtml}${bestListHtml}</div><div class="sug-col-r">${detailHtml}</div></div>
       <div style="text-align:right;padding:4px 8px">
@@ -1497,11 +1474,14 @@
       try {
         pack._chainPending = true; render();
         // 全部のマスを詳しく調べる（作成画面のマスの印と同じ探し方）。おすすめの一覧には、その中の上位8案（1つの曜日は先に2案まで）を出す
-        const all = await chainSuggestions(id, { budgetMs: window.__SUG_DEEP ? 15000 : 3000, maxResults: 400, maxPlans: 400, cancel: () => __openToken !== openPropSuggestions._token || overlay.style.display === 'none' });
+        const sum = await sugSummaryFor(id, { deep: !!window.__SUG_DEEP }); // コマを選んだ時にもう計算していれば、その結果をそのまま使う
+        const all = (await sugAllFor(id, { deep: !!window.__SUG_DEEP })) || [];
+        if (sum) { pack._summary = sum; { const have = new Set(all.map(x => movesKey(x.moves))); for (const k in sum.plans) { const sg = sum.plans[k].sug; if (!all.includes(sg) && !have.has(movesKey(sg.moves))) { all.push(sg); have.add(movesKey(sg.moves)); } } } all.sort((a, b) => (a.isBackToOrigin ? 1 : 0) - (b.isBackToOrigin ? 1 : 0) || a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta); }
         const back = all.filter(x => x.isBackToOrigin), main = all.filter(x => !x.isBackToOrigin);
         const perDay = {}, first = [], rest = []; for (const x of main) { const d = x.moves.find(m => m.id === id).day; if ((perDay[d] = (perDay[d] || 0) + 1) <= 2) first.push(x); else rest.push(x); }
         { const good = first.concat(rest).filter(x => x.grade.rank < 3); if (good.length >= 3) { first.length = 0; rest.length = 0; first.push(...good); } } // ✕ の案は、ほかに案が少ない時だけ一覧に出す
         const top = first.concat(rest).slice(0, 8).sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
+        try { await sugApplyLookahead(id, top.slice(0, 4)); top.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta); } catch (e) { }
         const chain = top.concat(back.slice(0, 1));
         pack._chainPending = false; if (!chain.length && __openToken === openPropSuggestions._token) render();
         if (__openToken !== openPropSuggestions._token || overlay.style.display === 'none') return;

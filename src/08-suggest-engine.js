@@ -240,6 +240,23 @@
   }
   // 「数学Ⅰ(1-2) 月2→水4」
   function sugMoveLabel(m) { const o = state.items[m.id]; const sc = state.subjectCfg[o?.subjKey] || {}; return `${sc.abbr || o?.subj || m.id}(${(o?.cls || []).join(',')}) ${m.fromDay ? DAYJP[m.fromDay] + m.fromPeriod : '在庫'}→${DAYJP[m.day]}${m.period}`; }
+  // 動かし方と印から、提案の形（一覧や手順の表示に使う）を作る
+  function sugFromMoves(id, moves, gr) {
+    const me = moves.find(m => m.id === id), others = moves.filter(m => m.id !== id);
+    return { grade: gr, mark: gr.mark, moveCount: moves.length,
+      title: `${gr.mark} ${moves.length}コマ動かす：${[me, ...others].slice(0, 3).map(sugMoveLabel).join('、')}${moves.length > 3 ? ' …' : ''}　合計 ${gr.delta > 0 ? '+' : gr.delta < 0 ? '−' : '±'}${Math.abs(gr.delta)}点`,
+      score: Math.max(10, 96 - others.length * 4 - Math.max(-8, Math.min(20, Math.round(gr.delta / 25)))),
+      reason: [others.length ? `${others.length}コマを動かすと全員が収まります（在庫に出るコマなし）` : 'そのまま置けます', ...(sugDiffText(gr.diff) ? [sugDiffText(gr.diff)] : [])],
+      moves, noStock: true, chainDepth: others.length, isChain: true, deltaScore: gr.delta };
+  }
+  // 先読みを案に反映する（同じ案に2回かけない）
+  async function sugApplyLookahead(id, list) {
+    for (const s of list) {
+      if (s.lookahead || !s.grade) continue;
+      const la = await sugLookahead(id, s.moves, 200); s.lookahead = la;
+      if (la.after > la.before && s.grade.rank < 3) { s.grade.rank++; s.grade.mark = s.mark = SUG_MARKS[s.grade.rank]; s.title = s.mark + s.title.slice(1); s.reason.push(`⚠ このあと在庫のコマ ${la.after - la.before} 個が入りにくくなります`); }
+    }
+  }
   async function chainSuggestions(id, opts = {}) {
     // 見つからなければ、時間の残りで探し方を広げてやり直す（ビームを広く・深く・ぶつかるコマを多めに・一度動かしたコマも動かす）
     const budget = opts.budgetMs ?? 2500; const t0 = performance.now();
@@ -294,10 +311,7 @@
     let picked = first.concat(rest).slice(0, want);
     picked.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
     // 先読み: 在庫のほかのコマが入らなくなる案は、印を1段下げる
-    if (!plain && opts.lookahead !== false) for (const s of picked.slice(0, 4)) {
-      const la = await sugLookahead(id, s.moves, 200); s.lookahead = la;
-      if (la.after > la.before && s.grade.rank < 3) { s.grade.rank++; s.grade.mark = s.mark = SUG_MARKS[s.grade.rank]; s.title = s.mark + s.title.slice(1); s.reason.push(`⚠ このあと在庫のコマ ${la.after - la.before} 個が入りにくくなります`); }
-    }
+    if (!plain && opts.lookahead !== false) await sugApplyLookahead(id, picked.slice(0, 4));
     picked.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
     const out = picked.concat(backToOrigin.slice(0, 1));
     out.stats = res.stats;
