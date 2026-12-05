@@ -3247,8 +3247,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return starts > 0;
   }
 
-  // 学校のルール: 自選（自由選択）は名前の曜日（例: 自由選択(金)→金曜）の、その学年の最後のコマ（2連なら最後の2コマ）にしか置けない。
-  // 3年生は授業を取っていない生徒が多いため、途中のコマには入れられない。
+  // 学校のルール: 自選（自由選択）は名前の曜日（例: 自由選択(金)→金曜）にしか置けない。時限の決まりは無い（以前は「最後のコマだけ」だった）。
   let _jisenCache = null;
   const JISEN_DAY = { '月': 'Mon', '火': 'Tue', '水': 'Wed', '木': 'Thu', '金': 'Fri', '土': 'Sat' };
   function jisenRule(subjKey) {
@@ -3270,8 +3269,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const jr = jisenRule(subjKey);
     if (jr) {
       if (jr.day && day !== jr.day) return true;
-      const last = jr.lastByDay[day];
-      if (last != null && (period > last || period < last - jr.span + 1)) return true;
+      // 時限の決まり（最後のコマだけ）は外した: 実際の時間割では5〜7限に置かれている。自選は「動かさない科目」なので曜日だけ守る
     }
     const scfg = state.subjectCfg[subjKey] || {};
     // allowedMode: only listed slots are allowed; everything else is forbidden
@@ -3355,7 +3353,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
 
     // fixed forbid
     for (let dp = 0; dp < it.span; dp++) {
-      if (isForbiddenForSubject(it.subjKey, day, period + dp)) blocks.push(jisenRule(it.subjKey) ? `自選は${(jisenRule(it.subjKey).day && DAYJP[jisenRule(it.subjKey).day]) || '指定の曜日'}の最後のコマにしか置けません` : `固定禁則: ${DAYJP[day]}${period + dp}`);
+      if (isForbiddenForSubject(it.subjKey, day, period + dp)) blocks.push(jisenRule(it.subjKey) ? `自選は${(jisenRule(it.subjKey).day && DAYJP[jisenRule(it.subjKey).day]) || '指定の曜日'}にしか置けません` : `固定禁則: ${DAYJP[day]}${period + dp}`);
     }
     for (let dp = 0; dp < it.span; dp++) {
       if (isOutsideFixedSlot(it, day, period + dp)) { const a = fixedSlotsOf(it); blocks.push(`固定の時間以外: ${it.subj}は ${a.map(x => DAYJP[x.slice(0, 3)] + x.slice(3)).join('・')} に置きます`); break; }
