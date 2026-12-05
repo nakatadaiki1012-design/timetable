@@ -8368,7 +8368,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const deep = !!opts.deep; const p0 = sugAllFor(id, { deep }); const e = _sugAllCache;
     if (e && e.summary) return e.summary;
     const make = async () => {
-      const q = cellQuickPlans(id); const res = (await p0); if (!res) return null;
+      const q = opts.quick || cellQuickPlans(id); const res = (await p0); if (!res) return null; await new Promise(r => setTimeout(r, 0)); // 速い方法の結果は、もう計算してあれば使い回す
       const plans = { ...q.plans };
       for (const s of res) { if (s.isBackToOrigin || !s.grade) continue; const me = s.moves.find(m => m.id === id); const k = me.day + '|' + me.period; const pl = { moves: s.moves, grade: s.grade, sug: s };
         const o = plans[k]; if (!o || (pl.grade.rank - o.grade.rank || pl.grade.n - o.grade.n || pl.grade.delta - o.grade.delta) <= 0) plans[k] = pl; } // 同じ良さなら、詳しく調べた案のほうを使う（同じ案が2つ並ばないように）
@@ -8432,7 +8432,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const E = createSugEngine(); for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true;
     const orig = {}; for (const x of E.ids) orig[x] = E.pos[x];
     const start = orig[id]; if (start >= 0) E.move(id, -1);
-    const before = sugRuleCounts(); const plans = {}, why = {}, whyShort = {};
+    const before = sugRuleCounts(); const plans = {}, why = {}, whyShort = {}; const origin0 = sugOriginOf(id);
     for (let s = 0; s < E.S; s++) {
       const k = E.slotDay[s] + '|' + E.slotP[s]; if (s === start) continue;
       const st = E.staticSlots(id); const cf = st[s] ? E.conflicts(id, s) : null;
@@ -8445,8 +8445,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         else ms = _sugMovesOf(E, orig);
         E.undoTo(m0);
       }
-      if (ms && ms.length) plans[k] = { moves: ms, grade: gradeSuggestion(ms, before), quick: true };
-      else { why[k] = _cmWhy(E, id, s); whyShort[k] = _cmWhyShort(E, id, s); }
+      if (ms && ms.length && sugIsNoChange(ms, id, origin0)) { ms = null; why[k] = '同じ授業どうしの入れ替えになり、時間割は変わりません'; whyShort[k] = '変わらない'; } // 何も変わらない案は出さない
+      else if (ms && ms.length) plans[k] = { moves: ms, grade: gradeSuggestion(ms, before), quick: true };
+      else if (!why[k]) { why[k] = _cmWhy(E, id, s); whyShort[k] = _cmWhyShort(E, id, s); }
     }
     return { plans, why, whyShort, E };
   }
@@ -8482,7 +8483,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const run = _cmRun = { token, id, plans: q.plans, why: q.why, whyShort: q.whyShort, done: false, deep: !!opts.deep, pendingKey: null, quickMs: Math.round(performance.now() - t0) };
     _cmPaint(run); _cmStatus(run, `🎯 ${state.items[id].subj}：仮の印を出しました。詳しく調べています…`);
     await new Promise(r => setTimeout(r, 0)); if (token !== _cmToken) return null;
-    const sum = await sugSummaryFor(id, { deep: !!opts.deep });
+    const sum = await sugSummaryFor(id, { deep: !!opts.deep, quick: q });
+    await new Promise(r => setTimeout(r, 0)); // 印を描く前に、いったん画面に返す（固まる時間を短くする）
     if (token !== _cmToken || !sum) return null;
     run.plans = sum.plans; run.why = sum.why; run.whyShort = sum.whyShort; run.counts = sum.counts;
     run.done = true; run.ms = Math.round(performance.now() - t0);
@@ -10270,7 +10272,12 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
 
       // ── おすすめの一覧（◎○△✕ → 動かす数 → 点数の順。在庫から入れる時の「元の場所に戻す」は最後）
       const bestList = pack.best || [];
-      const bestListHtml = bestList.length ? `<div class="sug-best-list"><div class="sug-best-head">⭐ おすすめの案（クリックで手順を表示）</div>${bestList.map((s, i) => { const me = s.moves.find(m => m.id === id); const on = me && selKey === `${me.day}-${me.period}` && selSug === s; return `<div class="sug-best-row js-best${on ? ' on' : ''}" data-i="${i}"><span class="sug-mark sug-mark-${s.mark ? '◎○△✕'.indexOf(s.mark) : 0}">${s.mark || '↩'}</span><span class="sug-best-title">${escapeHtml(s.mark ? s.title.slice(s.mark.length).trim() : s.title)}</span></div>`; }).join('')}</div>`
+      const curPlcOf = state.placements[id];
+      // 行き先が少ない時は、ほかの時間が ✕ の理由を短く添える
+      let otherNote = '';
+      if (pack._summary && bestList.filter(x => x.mark && x.grade.rank < 3).length <= 2) { const tally = {}; for (const d of DAYS) for (let p = 1; p <= maxPeriod(d); p++) { if (curPlcOf && curPlcOf.day === d && curPlcOf.period === p) continue; const r = sugXReason(pack._summary, d + '|' + p); if (r) tally[r.short] = (tally[r.short] || 0) + 1; }
+        const parts = Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k2, n]) => `${k2} ${n}`); if (parts.length) otherNote = `<div class="sug-best-note">ほかの時間は ✕（理由：${escapeHtml(parts.join('、'))}）</div>`; }
+      const bestListHtml = bestList.length ? `<div class="sug-best-list"><div class="sug-best-head">⭐ おすすめの案（クリックで手順を表示）</div>${bestList.map((s, i) => { const me = s.moves.find(m => m.id === id); const on = me && selKey === `${me.day}-${me.period}` && selSug === s; return `<div class="sug-best-row js-best${on ? ' on' : ''}" data-i="${i}" data-dest="${me ? me.day + '|' + me.period : ''}"><span class="sug-mark sug-mark-${s.mark ? '◎○△✕'.indexOf(s.mark) : 0}">${s.mark || '↩'}</span>${me && s.mark ? `<b class="sug-best-to">${DAYJP[me.day]}${me.period}へ</b>` : ''}<span class="sug-best-title">${escapeHtml(s.mark ? s.title.slice(s.mark.length).trim() : s.title)}</span>${me && slotMap[`${me.day}-${me.period}`] && slotMap[`${me.day}-${me.period}`].sugs.length > 1 ? `<span class="sug-best-alt" title="同じ行き先の、別の動かし方。行を押してから、右上の ◀ ▶ で見られます">別の動かし方 ${slotMap[`${me.day}-${me.period}`].sugs.length - 1}件</span>` : ''}</div>`; }).join('')}${otherNote}</div>`
         : (pack._chainPending ? '<div class="sug-best-list"><div class="sug-best-head">🔍 おすすめの案を探しています…</div></div>' : '');
 
       // ── 選択中提案の詳細パネル ──
@@ -10305,7 +10312,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
             <div class="idea-detail-header">
               <span class="idea-detail-title">${escapeHtml(selSug.title || '提案')}</span>
               <span class="ish-score">${depth <= 1 ? 'このコマだけ動かす' : `${depth}コマを動かす`}</span>
-              <span class="idea-detail-nav">${selIdx + 1}/${selSugs.length}件
+              <span class="idea-detail-nav" title="同じ行き先の、別の動かし方">${selSugs.length > 1 ? '別の動かし方 ' : ''}${selIdx + 1}/${selSugs.length}件
                 <button class="idea-btn-sm" id="idea-slot-prev" ${selIdx <= 0 ? 'disabled' : ''}>◀</button>
                 <button class="idea-btn-sm" id="idea-slot-next" ${selIdx >= selSugs.length - 1 ? 'disabled' : ''}>▶</button>
               </span>
@@ -10502,11 +10509,15 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         const sum = await sugSummaryFor(id, { deep: !!window.__SUG_DEEP }); // コマを選んだ時にもう計算していれば、その結果をそのまま使う
         const all = (await sugAllFor(id, { deep: !!window.__SUG_DEEP })) || [];
         if (sum) { pack._summary = sum; { const have = new Set(all.map(x => movesKey(x.moves))); for (const k in sum.plans) { const sg = sum.plans[k].sug; if (!all.includes(sg) && !have.has(movesKey(sg.moves))) { all.push(sg); have.add(movesKey(sg.moves)); } } } all.sort((a, b) => (a.isBackToOrigin ? 1 : 0) - (b.isBackToOrigin ? 1 : 0) || a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta); }
-        const back = all.filter(x => x.isBackToOrigin), main = all.filter(x => !x.isBackToOrigin);
-        const perDay = {}, first = [], rest = []; for (const x of main) { const d = x.moves.find(m => m.id === id).day; if ((perDay[d] = (perDay[d] || 0) + 1) <= 2) first.push(x); else rest.push(x); }
-        { const good = first.concat(rest).filter(x => x.grade.rank < 3); if (good.length >= 3) { first.length = 0; rest.length = 0; first.push(...good); } } // ✕ の案は、ほかに案が少ない時だけ一覧に出す
-        const top = first.concat(rest).slice(0, 8).sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta);
-        try { await sugApplyLookahead(id, top.slice(0, 4)); top.sort((a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta); } catch (e) { }
+        const back = all.filter(x => x.isBackToOrigin);
+        // おすすめの一覧: 目的のコマの行き先（曜日・時限）ごとに、一番良い案を1つだけ。並べ方は 印 → 動かす数 → 点数、曜日が違う案を先に混ぜる
+        const cmp = (a, b) => a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta;
+        let dest = sum ? Object.values(sum.plans).map(p => p.sug) : [];
+        if (!dest.length) { const seenD = new Set(); for (const x of all.filter(x => !x.isBackToOrigin).sort(cmp)) { const me = x.moves.find(m => m.id === id); const k = me.day + '|' + me.period; if (!seenD.has(k)) { seenD.add(k); dest.push(x); } } }
+        dest.sort(cmp);
+        { const good = dest.filter(x => x.grade.rank < 3); dest = good.length ? good : dest.slice(0, 3); } // ✕ の行き先は、ほかに案が無い時だけ出す
+        const perDay = {}, first = [], rest = []; for (const x of dest) { const d = x.moves.find(m => m.id === id).day; if ((perDay[d] = (perDay[d] || 0) + 1) <= 2) first.push(x); else rest.push(x); }
+        const top = first.concat(rest).slice(0, 8).sort(cmp);
         const chain = top.concat(back.slice(0, 1));
         pack._chainPending = false; if (!chain.length && __openToken === openPropSuggestions._token) render();
         if (__openToken !== openPropSuggestions._token || overlay.style.display === 'none') return;
