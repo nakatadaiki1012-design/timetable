@@ -7580,3 +7580,19 @@ body:not(.stock-top):not(.mobile) #stock-list .stock-sep { background: #e2e8f0 !
 #sug-popup-box .sug-best-row.on { box-shadow: inset 3px 0 0 #2563eb; }
 #sug-popup-box .idea-detail-title { font-size: 14px; line-height: 1.4; }
 #sug-popup-box .idea-detail-header { flex-wrap: wrap; row-gap: 4px; } #sug-popup-box .idea-detail-title { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; flex: 1 1 100%; }
+/* ── 提案の画面: 動く先生の時間割を主役に（全員を並べて一目で）。矢印で行き先を見せる ── */
+#sug-popup-box { width: min(1560px, 97vw) !important; max-height: 94vh !important; }
+#sug-popup-box .sug-cols { grid-template-columns: minmax(300px, 0.62fr) minmax(0, 1.7fr); }
+#sug-popup-box .sug-col-l .idea-matrix-cell .mx-mark { font-size: 15px; } #sug-popup-box .sug-col-l .idea-matrix-cell { padding: 2px 1px; }
+#sug-popup-box .idea-detail-header { align-items: center; }
+#sug-popup-box .idea-detail-title { flex: 1 1 60% !important; }
+#sug-popup-box .idea-detail-panel { display: flex; flex-direction: column; }
+#sug-popup-box .idea-detail-actions { order: 0; }
+#sug-popup-box .idea-sug-grids { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 340px)); gap: 8px; align-items: start; margin-top: 6px; max-height: none; overflow: visible; }
+#sug-popup-box .idea-sug-grids .smg-legend, #sug-popup-box .idea-sug-grids .smg-more { grid-column: 1 / -1; margin: 0; }
+#sug-popup-box .idea-sug-grids .smg-block { margin: 0; padding: 6px; width: auto; max-width: none; }
+#sug-popup-box .idea-sug-grids .smg-table { width: 100%; table-layout: fixed; }
+#sug-popup-box .idea-sug-grids .smg-table .smg-c, #sug-popup-box .idea-sug-grids .smg-table .smg-fd { height: 27px; font-size: 12px; padding: 0 2px; overflow: hidden; white-space: nowrap; }
+#sug-popup-box .idea-sug-grids .smg-table .smg-h { width: 16px; }
+#sug-popup-box .idea-sug-grids .smg-summary { font-size: 11.5px; }
+#sug-popup-box .idea-sug-more { margin-top: 8px; } #sug-popup-box .idea-sug-more > summary { cursor: pointer; font-size: 12px; font-weight: 700; color: #475569; padding: 4px 0; }
