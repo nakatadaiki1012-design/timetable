@@ -532,23 +532,32 @@
             <input id="row-filter" class="mini-input" placeholder="行検索（1-7 / 葛山 …）" style="min-width:130px" />
           </div>
 
-          <div class="group">
-            <button id="btn-events" class="btn secondary" title="学年集会・講演会など、コマではない予定を学年やクラスに入れる">📅 行事</button>
-            <button id="btn-solve-problem" class="btn secondary" title="4連続・6コマの日・曜日差・1時間目の偏り・同じ日に2回などを選んで、その問題を解く案を出す">🎯 問題を解く</button>
-          </div>
-          <div class="group highlight">
-            <span class="label">AI</span>
+          <!-- 作業の順（置く → 良くする → 調べる）にまとめたボタン -->
+          <div class="tb-break"></div>
+          <div class="tb-actions">
+          <div class="group tb-group tb-place">
+            <span class="label">置く</span>
             <button id="btn-ai" class="btn primary">AI配置</button>
             <button id="btn-ai-run" class="btn secondary">AI探索開始</button>
-            <button id="btn-polish" class="btn secondary" title="ルールの点数（学校設定）が下がるようにコマを動かします。違反・配置数は変えません（ロック・改善で動かさない科目は動かしません）">🧹 連続・偏り改善</button>
-            <span class="deep-wrap"><button id="btn-deep-improve" class="btn secondary" title="時間をかけて、改善・キック（問題の周りを崩して組み直す）・会議の時間探しをくり返し、一番良い版を残す">🧹 じっくり改善</button><select id="deep-minutes" class="sel mini" title="じっくり改善の時間"><option value="1">1分</option><option value="3">3分</option><option value="5" selected>5分</option><option value="10">10分</option><option value="20">20分</option><option value="30">30分</option><option value="60">60分</option></select></span>
             <button id="btn-eject-fill" class="btn secondary" title="在庫のコマを、ほかのコマを押し出しながら置いていきます（違反は作りません。ロック・改善で動かさない科目は動かしません）">🧩 残りを詰める</button>
             <button id="btn-block-place" class="btn secondary" title="体育ブロックなど、学年ごとのグループを同じ日に続けた時限へ置く">🏃 連続配置</button>
+            <button id="btn-rebuild" class="btn secondary" title="固定のコマ以外を在庫に戻し、ブロック配置→AI配置→違反の解消→残りを詰める→じっくり改善 で一から組み直す。前の版と比べて選べる">🔁 一から組み直す</button>
+          </div>
+          <div class="group tb-group tb-improve">
+            <span class="label">良くする</span>
+            <button id="btn-polish" class="btn secondary" title="ルールの点数（学校設定）が下がるようにコマを動かします。違反・配置数は変えません（ロック・改善で動かさない科目は動かしません）">🧹 連続・偏り改善</button>
+            <span class="deep-wrap"><button id="btn-deep-improve" class="btn secondary" title="時間をかけて、改善・キック（問題の周りを崩して組み直す）・会議の時間探しをくり返し、一番良い版を残す">🧹 じっくり改善</button><select id="deep-minutes" class="sel mini" title="じっくり改善の時間"><option value="1">1分</option><option value="3">3分</option><option value="5" selected>5分</option><option value="10">10分</option><option value="20">20分</option><option value="30">30分</option><option value="60">60分</option></select></span>
+            <button id="btn-solve-problem" class="btn secondary" title="4連続・6コマの日・曜日差・1時間目の偏り・同じ日に2回などを選んで、その問題を解く案を出す">🎯 問題を解く</button>
+          </div>
+          <div class="group tb-group tb-check">
+            <span class="label">調べる</span>
             <button id="btn-meeting-slot" class="btn secondary" title="会議のコマを全部の枠に置いてみて、ルールの点数が一番良い時間を探す">🗓 会議の時間</button>
             <button id="btn-whatif" class="btn secondary" title="固定のグループや会議を別の時間へ移した版を、今の時間割を壊さずに組み直して比べる">🔀 もしも</button>
-            <button id="btn-rebuild" class="btn secondary" title="固定のコマ以外を在庫に戻し、ブロック配置→AI配置→違反の解消→残りを詰める→じっくり改善 で一から組み直す。前の版と比べて選べる">🔁 一から組み直す</button>
             <button id="btn-compare" class="btn secondary" title="今の時間割とスナップショットを、ルールごとの件数と点数で並べて比べる">📊 版を比べる</button>
-            <div id="ai-status-wrap"
+            <button id="btn-events" class="btn secondary" title="学年集会・講演会など、コマではない予定を学年やクラスに入れる">📅 行事</button>
+          </div>
+          </div>
+          <div id="ai-status-wrap"
               style="flex:1;min-width:0;display:flex;align-items:center;gap:6px;background:#f1f5f9;border-radius:8px;padding:3px 8px;overflow:hidden;">
               <div id="ai-progress-bar"
                 style="height:4px;border-radius:2px;background:linear-gradient(90deg,#2563eb,#7c3aed);width:0%;transition:width .3s;flex-shrink:0;min-width:0">
@@ -556,7 +565,6 @@
               <span id="ai-status" class="muted small"
                 style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
             </div>
-          </div>
 
           <!-- 【C-1】詳細メニュー（普段は畳んでおき、時間割の表示面積を最大化） -->
           <details class="hdr-more toolbar-more" id="toolbar-more">
