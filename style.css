@@ -7678,6 +7678,14 @@ body.fit-all #view-edit .tb-actions, body.fit-all #view-edit .tb-break, body.fit
 body.fit-all .edit-layout { display: flex !important; }
 body.fit-all #grid-wrapper { overflow: auto; }
 
+/* 全体を見る時の在庫の帯 */
+.fit-stock { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-height: 58px; overflow-y: auto; padding: 4px 8px; margin-top: 4px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 11.5px; }
+.fit-stock.drop { background: #eff6ff; border-color: #2563eb; }
+.fit-stock .fs-label { font-weight: 800; color: #334155; margin-right: 4px; }
+.fit-stock .fs-chip { display: inline-flex; gap: 4px; align-items: baseline; padding: 2px 7px; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; cursor: grab; white-space: nowrap; color: #475569; }
+.fit-stock .fs-chip b { color: #0f172a; }
+.fit-stock .fs-chip.sel { border-color: #2563eb; box-shadow: 0 0 0 2px #bfdbfe; }
+.fit-stock .fs-more { color: #64748b; }
 /* 提案の画面: 動く人数が多い時の縮小（2段階） */
 #sug-popup-box .idea-sug-grids.smg-d1 { grid-template-columns: repeat(auto-fit, minmax(180px, 250px)); gap: 6px; }
 #sug-popup-box .idea-sug-grids.smg-d1 .smg-block { padding: 4px; }
