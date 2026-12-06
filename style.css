@@ -7652,3 +7652,12 @@ body:not(.stock-top):not(.mobile) #stock-list .stock-sep { background: #e2e8f0 !
   .kz-table td.kz-gray { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 .kz-table td.kz-subj { white-space: normal; line-height: 1.1; font-size: 12px; word-break: break-all; }
+.kouza-overlay .kz-import-box { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 5; width: min(760px, 94vw); max-height: 78vh; overflow: auto; background: #fff; border: 1px solid #94a3b8; border-radius: 12px; box-shadow: 0 16px 40px rgba(15,23,42,.35); }
+.kz-import-panel { padding: 14px 16px; font-size: 13px; }
+.kz-import-head { font-size: 15px; font-weight: 800; margin-bottom: 8px; }
+.kz-plan-sum { padding: 8px 10px; background: #f1f5f9; border-radius: 8px; margin-bottom: 8px; }
+.kz-plan-sec { margin: 8px 0; }
+.kz-plan-sec.warn > b { color: #b45309; }
+.kz-plan-list { max-height: 180px; overflow: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 10px; margin-top: 4px; line-height: 1.7; }
+.kz-import-btns { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 10px; }
+.kz-table td.kz-long { white-space: normal; line-height: 1.1; font-size: 11.5px; }

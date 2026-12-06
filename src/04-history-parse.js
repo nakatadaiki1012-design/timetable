@@ -276,6 +276,7 @@
         // 読込由来の同時展開/相乗り表示情報を保持
         if (r.simul) items[id].simul = true;
         if (r.realSubj) items[id].realSubj = r.realSubj;
+        if (Array.isArray(r.members) && r.members.length) items[id].members = r.members;
         if (placementsOld[id] && placementsOld[id].day) {
           newPlacements[id] = placementsOld[id];
         } else {

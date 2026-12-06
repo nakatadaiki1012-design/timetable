@@ -274,7 +274,7 @@
           const list = pool.get(splitList(r.cls).join(',') + '|' + r.subj) || [];
           const j = list.findIndex(o => (o.tea || '') === r.tea); // 先生も同じ行を優先
           const old = list.splice(j >= 0 ? j : 0, 1)[0];
-          if (old) { r._id = old._id; if (old.simul) r.simul = old.simul; if (old.realSubj) r.realSubj = old.realSubj; }
+          if (old) { r._id = old._id; if (old.simul) r.simul = old.simul; if (old.realSubj) r.realSubj = old.realSubj; if (old.members) r.members = old.members; }
         }
         state.rawRows = rows;
       } else state.rawRows.push(...rows);

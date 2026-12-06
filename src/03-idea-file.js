@@ -1128,7 +1128,9 @@
           for (const pp of perPeriods) { const st = parseInt(pp[3], 10), en = parseInt(pp[4], 10); if (!isNaN(st) && !isNaN(en) && en > st) bspan = Math.max(bspan, en - st + 1); }
           const hw = subj.replace(/[Ａ-Ｚａ-ｚ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
           // 表示名はイデアの時間割出力と同じ3つ目の名前（例: 数学Ⅰ11・情13・自由選択(月)1）。同じ正式名のブロックを区別できる
-          sjMeta[sjId] = { name: ((hdr[3] || '').trim() || (name || subj).trim()), real, span: bspan,
+          // members: ブロックの中の「科目・先生・教室」の組（担当者一覧で、選択の授業を科目ごとの行に分けるのに使う）
+          const memList = members.map(mem => ({ subj: (lessons[parseInt(mem[1]) || 0] || {}).name || '', tea: (teachers[parseInt(mem[3]) || 0] || {}).name || '', room: (rooms[parseInt(mem[2]) || 0] || {}).name || '' })).filter(x => x.subj && x.tea);
+          sjMeta[sjId] = { name: ((hdr[3] || '').trim() || (name || subj).trim()), real, span: bspan, members: memList,
             isHR: subj.includes('総合的な探究') || /LHR|ロングホーム|ホームルーム/.test(hw) };
         }
         // 学年一斉の「総合的な探究の時間」「LHR/ホームルーム」のみ対象。
@@ -1264,6 +1266,7 @@
             id, subj: meta.name, subjKey: meta.name,
             cls: Array.from(r.classes), teas: Array.from(r.teachers), rooms: Array.from(r.rooms),
             span: meta.span, simul: true, realSubj: meta.real.join(' / '),
+            ...((meta.members || []).some(mm => r.teachers.has(mm.tea)) ? { members: meta.members.filter(mm => r.teachers.has(mm.tea)) } : {}),
           };
           placements[id] = { day: r.day, period: r.period, locked: false };
           placedCount++; sjBuilt++;
@@ -1319,7 +1322,7 @@
           dbl: span >= 2,
           parallel: false,
           simul: !!rep.simul,
-          realSubj: rep.realSubj || '',
+          realSubj: rep.realSubj || '', ...(rep.members ? { members: rep.members } : {}),
         });
       }
       for (const key of Object.keys(items)) delete items[key];

@@ -1459,6 +1459,32 @@ await test('担当者一覧: 学年ごとの表が出る・マスで担当を変
   await pg.close2();
 });
 
+await test('担当者一覧の取り込み: 書き出した Excel を読み直すと変更0・先生を書きかえた Excel では、その授業だけが変わる（配置はそのまま）', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    kouzaCfg().tannin['1-1'] = '先生A1'; kouzaCfg().enroll['1-1'] = '40';
+    const bytes = XLSX.write(buildKouzaWorkbook(), { type: 'array', bookType: 'xlsx' });
+    const wb = XLSX.read(bytes, { type: 'array' }); const parsed = parseKouzaWorkbook(wb); const plan0 = kouzaImportPlan(parsed);
+    // 1クラス1人の授業を1つ選び、Excel の中のその先生を別の先生に書きかえる
+    const m = kouzaModel(); const g = m.grades[0]; const subj = g.subjects.find(s => s.rows.length === 1 && s.rows[0].every(c => c.course && c.course.cls.length === 1 && c.course.teas.length === 1));
+    const course = subj.rows[0][0].course; const other = Object.keys(state.teacherCfg).find(t => !course.teas.includes(t));
+    const ws = wb.Sheets[wb.SheetNames[1]]; const cell = Object.keys(ws).find(k => k[0] !== '!' && ws[k].v === (state.teacherCfg[course.teas[0]].abbr || course.teas[0]) && (() => { const a = XLSX.utils.decode_cell(k); const lab = ws[XLSX.utils.encode_cell({ r: a.r, c: 1 })]; return lab && lab.v === subj.name && a.c === 2; })());
+    ws[cell].v = state.teacherCfg[other].abbr || other; ws['A1'].w = undefined; delete ws[cell].w;
+    kouzaCfg().tannin['1-1'] = ''; // 担任は Excel から戻るはず
+    const plan1 = kouzaImportPlan(parseKouzaWorkbook(wb)); const pl0 = JSON.stringify(state.placements);
+    const res = applyKouzaImport(plan1);
+    return { grades: Object.keys(parsed.grades).length, rows: parsed.grades[g.grade].rows.length, subjects: g.subjects.reduce((a, s) => a + s.rows.length, 0), p0: [plan0.changes.length, plan0.cfg.length, plan0.unmatched.length, plan0.manual.length, plan0.same],
+      p1: plan1.changes.map(c => c.key), key: course.key, cfg1: plan1.cfg.map(c => c.f + c.key + c.to), res, teaNow: course.ids.map(id => state.items[id].teas.join()), other, samePl: JSON.stringify(state.placements) === pl0, tannin: kouzaCfg().tannin['1-1'] };
+  });
+  assert(r.grades >= 1 && r.rows === r.subjects, '読み取った行の数が合わない: ' + JSON.stringify(r));
+  assert(r.p0[0] === 0 && r.p0[1] === 0 && r.p0[2] === 0 && r.p0[3] === 0 && r.p0[4] > 10, '書き出したものを読み直したのに変更がある: ' + JSON.stringify(r.p0));
+  assert(r.p1.length === 1 && r.p1[0] === r.key, '書きかえた授業だけが変わるはず: ' + JSON.stringify(r.p1));
+  assert(r.teaNow.every(t => t === r.other) && r.samePl, '担当が変わっていない／配置が変わった: ' + JSON.stringify(r.teaNow));
+  assert(r.tannin === '先生A1', '担任が取り込まれていない: ' + r.tannin);
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
