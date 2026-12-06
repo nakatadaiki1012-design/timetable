@@ -161,6 +161,7 @@
       <span class="kz-hint">先生の名前のマスを押すと担当を変えられます。在籍・担任・副担任・学年付は直接入力できます。</span>
       <span style="flex:1"></span>
       <button id="kz-import" class="btn secondary" type="button" title="同じ様式の Excel から、担当の先生・担任・在籍などを読み取ります。変わる所を確かめてから取り込みます">📥 Excel から取り込む</button><input id="kz-import-file" type="file" accept=".xlsx,.xls" style="display:none">
+      <button id="kz-mochi" class="btn secondary" type="button" title="教科ごとに「どのクラスを誰が持つか」を書いてもらう Excel を出します。記入済みの Excel の取り込みもここから">📝 持ち時間調査</button>
       <button id="kz-xlsx" class="btn primary" type="button">📊 Excel に書き出す</button>
       <button id="kz-print" class="btn secondary" type="button">🖨 印刷</button>
       <button id="kz-close" class="btn secondary" type="button">閉じる</button></div>
@@ -172,6 +173,7 @@
     ov.querySelector('#kz-close').onclick = () => { ov.style.display = 'none'; document.body.classList.remove('kouza-open'); };
     ov.querySelector('#kz-print').onclick = () => window.print();
     ov.querySelector('#kz-xlsx').onclick = () => exportKouzaExcel();
+    ov.querySelector('#kz-mochi').onclick = () => openMochiDialog(redraw);
     ov.querySelector('#kz-import').onclick = () => ov.querySelector('#kz-import-file').click();
     ov.querySelector('#kz-import-file').onchange = async (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) await kouzaImportFile(f, redraw); };
     ov.querySelector('#kz-bandmode').onchange = (e) => { kouzaCfg().bandMode = e.target.checked; markDirty('kouza'); redraw(); };
