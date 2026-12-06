@@ -485,7 +485,6 @@
       await importProjectFile(f);
       ev.target.value = '';
     });
-    $('#btn-sandbox-start')?.addEventListener('click', () => enableSandbox());
     $('#btn-lock-all')?.addEventListener('click', () => lockAllPlaced('lock'));
     $('#btn-unlock-all')?.addEventListener('click', () => lockAllPlaced('unlock'));
     $('#btn-fix-dup-all')?.addEventListener('click', () => { try { resolveAllDuplicatesToStock(); } catch (e) { console.error(e); flash('二重解消でエラー'); } });
@@ -560,7 +559,6 @@
       if (state.settings[key] != null) el.checked = !!state.settings[key];
       el.addEventListener('change', () => { state.settings[key] = !!el.checked; markDirty(key); });
     });
-    $('#btn-ai-wizard')?.addEventListener('click', () => { try { openAiWizard(); } catch (e) { console.error(e); } });
     // v40: AIログボタン
     $('#btn-ai-log')?.addEventListener('click', () => { try { ensureAiLogPanel(); } catch (e) { } });
     // v41: ヒートマップ・エリート・収束グラフボタン
@@ -1208,11 +1206,6 @@
           ev.preventDefault();
           _stockSelectAll('displayed');
         }
-      }
-      if (ev.key.toLowerCase() === 'a' && !ev.ctrlKey) {
-        ev.preventDefault();
-        const btnRun = $('#btn-ai-run');
-        if (btnRun) btnRun.click();
       }
       if (ev.key.toLowerCase() === 'r' && !ev.ctrlKey) {
         ev.preventDefault();

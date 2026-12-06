@@ -222,10 +222,7 @@
       <div id="msg" class="msg"></div>
       <button id="btn-analyze" class="btn secondary" style="background:#8b5cf6;color:#fff;border:none;"
         title="問題分析">📊</button>
-      <button id="btn-ai-wizard" class="btn secondary" style="background:#dc2626;color:#fff;border:none;"
-        title="AI問題提案ウィザード（優先度順に提案）">🤖 解決</button>
       <button id="btn-heatmap" class="btn secondary" title="違反ヒートマップ ON/OFF">🌡️</button>
-      <button id="btn-cloud" class="btn secondary" style="background:#1d4ed8;color:#fff;border:none" title="クラウドに保存・共有">☁ クラウド</button>
       <button id="btn-mobile-toggle" class="btn secondary" title="スマホ向けの画面とパソコン向けの画面を切り替え">📱 スマホ表示</button>
       <span class="hdr-sep" aria-hidden="true"></span>
       <button id="btn-kouza" class="btn secondary" title="学年ごとの「授業×クラス」の担当者一覧。Excel に書き出せます" style="background:#7c3aed;border:none;">📋 担当者一覧</button>
@@ -243,15 +240,6 @@
       <button id="btn-lock-all" class="btn secondary" title="配置済みのコマをすべてロック">🔒 全ロック</button>
       <button id="btn-unlock-all" class="btn secondary" title="すべてのロックを解除">🔓 全解除</button>
       <button id="btn-fix-dup-all" class="btn secondary" title="二重（教員/クラス/教室）とクラスの時限上限・禁則などの違反をまとめて解消：違反しているコマを在庫へ退避（ロック・改善で動かさない科目は外しません）">🧹 違反をまとめて解消</button>
-      <span class="rand-unplace-group" style="display:inline-flex;align-items:stretch;gap:0">
-        <button id="btn-rand-unplace" class="btn secondary" style="border-top-right-radius:0;border-bottom-right-radius:0"
-          title="コマを一部ランダムに在庫へ外す。モードは右の選択で切替。Shift=多め / Alt=少なめ・厳選 / Ctrl=ロック含む">🎲 ランダム外し</button>
-        <select id="rand-unplace-mode" class="btn secondary" title="🎲温度ベース：温度・1日過多が高い場所ほど外れやすい ／ 🔥ヒートのみ：ヒートマップで色が付くセルのコマだけを一部退避"
-          style="border-top-left-radius:0;border-bottom-left-radius:0;border-left:1px solid rgba(255,255,255,.25);padding:0 4px">
-          <option value="hot">🎲 温度ベース</option>
-          <option value="heat">🔥 ヒートのみ</option>
-        </select>
-      </span>
       <span class="hdr-sep" aria-hidden="true"></span>
       <button id="btn-undo" class="btn secondary" title="元に戻す (Ctrl+Z)">↩</button>
       <button id="btn-redo" class="btn secondary" title="やり直し (Ctrl+Y)">↪</button>
@@ -259,8 +247,6 @@
       <details class="hdr-more" id="hdr-more">
         <summary class="btn secondary" title="その他のツール">⚙ その他 ▾</summary>
         <div class="hdr-more-panel">
-          <button id="btn-sandbox-start" class="btn secondary hdr-more-item"
-            title="仮配置モード：変更が保存されないサンドボックスで試せる">🧪 仮配置</button>
           <button id="btn-set-manager" class="btn secondary hdr-more-item"
             title="時間割セット管理（複数時間割の切り替え）">📋 セット管理</button>
           <button id="btn-idea-export" class="btn secondary hdr-more-item"
@@ -539,7 +525,6 @@
           <div class="group tb-group tb-place">
             <span class="label">置く</span>
             <button id="btn-ai" class="btn primary">AI配置</button>
-            <button id="btn-ai-run" class="btn secondary">AI探索開始</button>
             <button id="btn-eject-fill" class="btn secondary" title="在庫のコマを、ほかのコマを押し出しながら置いていきます（違反は作りません。ロック・改善で動かさない科目は動かしません）">🧩 残りを詰める</button>
             <button id="btn-block-place" class="btn secondary" title="体育ブロックなど、学年ごとのグループを同じ日に続けた時限へ置く">🏃 連続配置</button>
             <button id="btn-rebuild" class="btn secondary" title="固定のコマ以外を在庫に戻し、ブロック配置→AI配置→違反の解消→残りを詰める→じっくり改善 で一から組み直す。前の版と比べて選べる">🔁 一から組み直す</button>
@@ -921,8 +906,6 @@
   <script src="script.js"></script>
   <script src="puzzle.js"></script>
   <script src="ai-proposals.js"></script>
-  <script src="firebase-config.js"></script>
-  <script src="cloud.js"></script>
   <!-- PDF/Canvas libs lazy-loaded on demand by exportPDF() -->
 </body>
 

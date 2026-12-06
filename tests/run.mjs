@@ -1526,6 +1526,36 @@ await test('担当者一覧の帯: 同じまとまりに入っている選択の
   await pg.close2();
 });
 
+await test('担当者一覧の帯: 同じまとまりに入っている選択の科目は1行にまとまり、切り替えると科目ごとの行に戻る。中の科目が1つのまとまりは科目名で1行', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const mk = (id, subj, cls, teas, extra) => { state.items[id] = { id, subj, subjKey: subj, cls, teas, rooms: [], span: 1, simul: true, ...extra }; };
+    // 選択のまとまり（テスト選A・テスト選B が同じ帯）を2つのクラスの組に作る
+    mk('__b1', 'テスト帯12', ['1-1', '1-2'], ['先生A1', '先生B1'], { realSubj: 'テスト選A / テスト選B', members: [{ subj: 'テスト選A', tea: '先生A1', room: '' }, { subj: 'テスト選B', tea: '先生B1', room: '' }] });
+    mk('__b2', 'テスト帯34', ['1-3', '1-4'], ['先生A2', '先生B2'], { realSubj: 'テスト選A / テスト選B', members: [{ subj: 'テスト選A', tea: '先生A2', room: '' }, { subj: 'テスト選B', tea: '先生B2', room: '' }] });
+    // 中の科目が1つのまとまり（保存済みのプロジェクトの形。members が無い）
+    mk('__s1', 'テスト単11', ['1-1'], ['先生C1'], { realSubj: 'テスト単' }); mk('__s2', 'テスト単12', ['1-2'], ['先生C2'], { realSubj: 'テスト単' });
+    invalidateIndex();
+    const g = kouzaModel().grades.find(x => x.grade === '1');
+    const band = g.bands.find(b => b.subjKeys.includes('テスト選A'));
+    const single = g.subjects.filter(s => s.name === 'テスト単');
+    kouzaCfg().bandMode = true; openKouza();
+    const on = { bandCells: document.querySelectorAll('#kouza-overlay td.kz-band').length, text: [...document.querySelectorAll('#kouza-overlay td.kz-band')].map(e => e.textContent.replace(/\s+/g, ' ').trim()), subjRows: [...document.querySelectorAll('#kouza-overlay td.kz-subj')].filter(e => /テスト選/.test(e.textContent)).length };
+    document.getElementById('kz-bandmode').click();
+    const off = { bandCells: document.querySelectorAll('#kouza-overlay td.kz-band').length, subjRows: [...document.querySelectorAll('#kouza-overlay td.kz-subj')].filter(e => /テスト選/.test(e.textContent)).length };
+    const wbRows = (() => { kouzaCfg().bandMode = true; const wb = buildKouzaWorkbook(); const ws = wb.Sheets[wb.SheetNames[1]]; return Object.keys(ws).filter(k => k[0] !== '!' && /テスト選A/.test(String(ws[k].v))).map(k => String(ws[k].v)); })();
+    for (const id of ['__b1', '__b2', '__s1', '__s2']) delete state.items[id]; invalidateIndex();
+    return { band: band && { subj: band.subjKeys, rows: band.rows.length }, single: single.map(s => s.rows.length + ':' + s.rows[0].filter(c => c.course).length), on, off, wbRows };
+  });
+  assert(r.band && r.band.subj.length === 2 && r.band.rows === 1, '帯ができていない: ' + JSON.stringify(r.band));
+  assert(r.single.length === 1 && r.single[0] === '1:2', '中の科目が1つのまとまりが1行になっていない: ' + JSON.stringify(r.single));
+  assert(r.on.bandCells === 2 && r.on.subjRows === 0 && /テスト選A 先生A1/.test(r.on.text[0]) && /テスト選B 先生B1/.test(r.on.text[0]), '帯の行: ' + JSON.stringify(r.on));
+  assert(r.off.bandCells === 0 && r.off.subjRows === 2, '切り替えで科目ごとの行に戻らない: ' + JSON.stringify(r.off));
+  assert(r.wbRows.length === 2 && /\n/.test(r.wbRows[0]), 'Excel の帯のマス: ' + JSON.stringify(r.wbRows));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
