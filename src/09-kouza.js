@@ -10,6 +10,13 @@
        ・Excel へ、同じ並び・罫線・灰色・つないだマスで書き出す
   ======================= */
   function kouzaCfg() { const s = state.settings; if (!s.kouza || typeof s.kouza !== 'object') s.kouza = {}; const k = s.kouza; for (const f of ['tannin', 'fuku', 'tsuki', 'enroll', 'bandNames']) if (!k[f] || typeof k[f] !== 'object') k[f] = {}; return k; }
+  // 担任・副担任の推定: そのクラスのＬＨＲ（無ければ総合的な探究の時間）を持つ先生の1人目を担任、2人目を副担任とみる
+  function kouzaHomeroomGuess() {
+    const out = {}; const pick = (re) => { for (const id in state.items) { const it = state.items[id]; if (!re.test(String(it.subj || '').normalize('NFKC')) || (it.cls || []).length !== 1) continue; const c = it.cls[0]; if (!out[c] && (it.teas || []).length) out[c] = it.teas.map(_kzTea); } };
+    pick(/LHR|ロングホーム|ホームルーム/); pick(/総合的な探究|総合的な学習/); return out;
+  }
+  // 表に出す値 { v, guess }。入力してあればそれ、無ければ推定
+  function kouzaHrValue(f, c, guess) { const k = kouzaCfg(); const v = k[f][c]; if (v != null && v !== '') return { v, guess: false }; const g = (guess[c] || [])[f === 'tannin' ? 0 : 1]; return g ? { v: g, guess: true } : { v: '', guess: false }; }
   const _kzTea = (t) => (state.teacherCfg[t] && state.teacherCfg[t].abbr) || t;
   const _kzIsClass = (c) => /^\d+-\d+$/.test(c);
   function kouzaModel() {
@@ -80,11 +87,11 @@
   }
   // 学年ごとの表を、行の並び（Excel と HTML で共通）にする。cell = { v, cs, rs, kind, ... }
   function kouzaGradeRows(g) {
-    const k = kouzaCfg(); const n = g.classes.length; const rows = [];
+    const k = kouzaCfg(); const n = g.classes.length; const rows = []; const hrGuess = kouzaHomeroomGuess();
     rows.push([{ v: '', cs: 2, kind: 'head' }, ...g.classes.map(c => ({ v: c.replace('-', '－'), kind: 'cls' }))]);
     rows.push([{ v: '在籍', cs: 2, kind: 'head' }, ...g.classes.map(c => ({ v: k.enroll[c] ?? '', kind: 'edit', f: 'enroll', key: c }))]);
-    rows.push([{ v: '', rs: 3, kind: 'cat' }, { v: '担任', kind: 'head' }, ...g.classes.map(c => ({ v: k.tannin[c] ?? '', kind: 'edit', f: 'tannin', key: c }))]);
-    rows.push([{ v: '副担任', kind: 'head' }, ...g.classes.map(c => ({ v: k.fuku[c] ?? '', kind: 'edit', f: 'fuku', key: c }))]);
+    rows.push([{ v: '', rs: 3, kind: 'cat' }, { v: '担任', kind: 'head' }, ...g.classes.map(c => ({ ...kouzaHrValue('tannin', c, hrGuess), kind: 'edit', f: 'tannin', key: c }))]);
+    rows.push([{ v: '副担任', kind: 'head' }, ...g.classes.map(c => ({ ...kouzaHrValue('fuku', c, hrGuess), kind: 'edit', f: 'fuku', key: c }))]);
     rows.push([{ v: '学年付', kind: 'head' }, { v: k.tsuki[g.grade] ?? '', cs: n, kind: 'edit', f: 'tsuki', key: g.grade }]);
     const bandMode = k.bandMode !== false && (g.bands || []).length > 0; // 選択の授業を、帯ごとに1行にまとめる
     const bandRows = bandMode ? g.bands.map((bd, i) => ({ band: bd, name: k.bandNames[bd.key] ?? ('選択' + ('①②③④⑤⑥⑦⑧⑨'[i] || (i + 1))), rows: bd.rows })) : [];
@@ -105,18 +112,18 @@
 
   // ── 画面
   function kouzaHTML() {
-    const m = kouzaModel(); const k = kouzaCfg(); const esc = escapeHtml;
+    const m = kouzaModel(); const k = kouzaCfg(); const esc = escapeHtml; const hrGuess = kouzaHomeroomGuess();
     const table = (rows, n) => `<table class="kz-table" style="--kz-n:${n}"><tbody>${rows.map(r => `<tr>${r.map(c => {
       const attrs = `${c.cs > 1 ? ` colspan="${c.cs}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}`;
-      if (c.kind === 'edit') return `<td class="kz-edit${c.f === 'bandNames' ? ' kz-subj kz-bandname' : ''}"${attrs} contenteditable="true" data-f="${c.f}" data-key="${escapeAttr(c.key)}" title="${escapeAttr(c.sub ? `この帯の科目：${c.sub}\n帯の名前は直接入力できます` : 'ここに直接入力できます')}">${esc(String(c.v))}</td>`;
+      if (c.kind === 'edit') return `<td class="kz-edit${c.f === 'bandNames' ? ' kz-subj kz-bandname' : ''}${c.guess ? ' kz-guess' : ''}"${attrs} contenteditable="true" data-f="${c.f}" data-key="${escapeAttr(c.key)}" data-shown="${escapeAttr(String(c.v))}" title="${escapeAttr(c.sub ? `この帯の科目：${c.sub}\n帯の名前は直接入力できます` : c.guess ? 'ＬＨＲの担当から推定した名前です（薄い字）。違う時は直接入力するか、⇄ で担任と副担任を入れ替えてください' : 'ここに直接入力できます')}">${esc(String(c.v))}${c.f === 'tannin' && c.v ? `<button type="button" class="kz-swap no-print" contenteditable="false" data-swap="${escapeAttr(c.key)}" title="担任と副担任を入れ替える">⇄</button>` : ''}</td>`;
       if (c.kind === 'band') return `<td class="kz-band${(c.cs || 1) > 1 ? ' kz-band-wide' : ''}"${attrs} title="${escapeAttr(c.course.block ? `同時展開のまとまり：${c.course.block}（${c.course.cls.join(',')}）` : c.course.parts[0].subj + '（' + c.course.cls.join(',') + '）')}">${c.course.parts.map(pt => `<div><span class="kz-bs">${esc(pt.subj)}</span> ${esc(kouzaCellText(pt))}</div>`).join('')}</td>`;
       if (c.kind === 'course') return `<td class="kz-course${String(c.v).length > 6 * (c.cs || 1) ? ' kz-long' : ''}"${attrs} data-ck="${escapeAttr(c.course.key)}" title="${escapeAttr(`${c.course.subj}（${c.course.cls.join(',')}）週${c.course.ids.length}コマ` + (c.course.block ? `\n同時展開のまとまり：${c.course.block}` : '\n押すと担当の先生を変えられます'))}">${esc(c.v)}</td>`;
       return `<td class="kz-${c.kind}"${attrs}>${esc(String(c.v))}</td>`;
     }).join('')}</tr>`).join('')}</tbody></table>`;
     const tanfuku = m.grades.map(g => table([
       [{ v: '', kind: 'head' }, ...g.classes.map(c => ({ v: c.replace('-', '－'), kind: 'cls' }))],
-      [{ v: '担任', kind: 'head' }, ...g.classes.map(c => ({ v: k.tannin[c] ?? '', kind: 'edit', f: 'tannin', key: c }))],
-      [{ v: '副担任', kind: 'head' }, ...g.classes.map(c => ({ v: k.fuku[c] ?? '', kind: 'edit', f: 'fuku', key: c }))],
+      [{ v: '担任', kind: 'head' }, ...g.classes.map(c => ({ ...kouzaHrValue('tannin', c, hrGuess), kind: 'edit', f: 'tannin', key: c }))],
+      [{ v: '副担任', kind: 'head' }, ...g.classes.map(c => ({ ...kouzaHrValue('fuku', c, hrGuess), kind: 'edit', f: 'fuku', key: c }))],
       [{ v: '学年付', kind: 'head' }, { v: k.tsuki[g.grade] ?? '', cs: g.classes.length, kind: 'edit', f: 'tsuki', key: g.grade }],
     ], g.classes.length)).join('');
     return `<section class="kz-page" data-page="tf"><h2 class="kz-h">${esc(kouzaTitle(null))}</h2><div class="kz-ver">${esc(k.version || '')}</div><div class="kz-tf">${tanfuku}</div></section>`
@@ -150,18 +157,47 @@
     ov.querySelector('#kz-year').onchange = (e) => { kouzaCfg().year = e.target.value.trim(); markDirty('kouza'); redraw(); };
     ov.querySelector('#kz-version').onchange = (e) => { kouzaCfg().version = e.target.value.trim(); markDirty('kouza'); redraw(); };
     const body = ov.querySelector('#kz-body');
-    body.addEventListener('focusout', (ev) => { const td = ev.target.closest && ev.target.closest('td.kz-edit'); if (!td) return; const kk = kouzaCfg(); const v = td.textContent.trim(); if ((kk[td.dataset.f][td.dataset.key] ?? '') === v) return; kk[td.dataset.f][td.dataset.key] = v; markDirty('kouza'); redraw(); });
+    const tdText = (td) => [...td.childNodes].filter(nd => nd.nodeType === 3).map(nd => nd.textContent).join('').trim(); // ボタンの字は入れない
+    body.addEventListener('focusout', (ev) => { const td = ev.target.closest && ev.target.closest('td.kz-edit'); if (!td) return; const kk = kouzaCfg(); const v = tdText(td); if (v === (td.dataset.shown || '')) return; kk[td.dataset.f][td.dataset.key] = v; markDirty('kouza'); redraw(); });
+    // 入力のマスに入ったら、今の文字を全部選んでおく（そのまま打てば置きかわる）
+    body.addEventListener('focusin', (ev) => { const td = ev.target.closest && ev.target.closest('td.kz-edit'); if (!td) return; const tn = [...td.childNodes].find(nd => nd.nodeType === 3); if (!tn) return; setTimeout(() => { try { const rg = document.createRange(); rg.selectNodeContents(tn); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg); } catch (e) { } }, 0); });
+    body.addEventListener('mousedown', (ev) => { const b2 = ev.target.closest && ev.target.closest('.kz-swap'); if (!b2) return; ev.preventDefault(); const c = b2.dataset.swap; const kk = kouzaCfg(); const g2 = kouzaHomeroomGuess(); const t0 = kouzaHrValue('tannin', c, g2).v, f0 = kouzaHrValue('fuku', c, g2).v; kk.tannin[c] = f0; kk.fuku[c] = t0; markDirty('kouza'); redraw(); });
     body.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.closest('td.kz-edit')) { ev.preventDefault(); ev.target.blur(); } });
     body.addEventListener('click', (ev) => {
-      const td = ev.target.closest && ev.target.closest('td.kz-course'); if (!td || td.querySelector('input')) return;
+      if (ev.target.closest('.kz-ed')) return; const td = ev.target.closest && ev.target.closest('td.kz-course'); if (!td) return;
       const course = kouzaModel().grades.flatMap(g => g.subjects.flatMap(s => s.rows.flatMap(r => r.map(c => c.course)))).find(c => c && c.key === td.dataset.ck); if (!course) return;
       if (course.block) { flash(`「${course.subj}」は同時展開のまとまり（${course.block}）の中の授業です。担当は「1 データ登録」か、時間割のコマの「担当替え」で変えてください`); return; }
-      const old = course.teas.map(_kzTea).join('・');
-      td.innerHTML = `<input class="kz-input" type="text" list="kz-tea-list" value="${escapeAttr(old)}" title="複数の時は「・」で区切る。Enter で決定、Esc でやめる">`;
-      const inp = td.querySelector('input'); inp.focus(); inp.select(); let done = false;
-      const finish = (apply) => { if (done) return; done = true; const v = inp.value.trim(); if (apply && v && v !== old) { const r = kouzaSetTeachers(course, v); if (r.msg) flash(r.msg); } redraw(); };
-      inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } };
-      inp.onblur = () => finish(true);
+      kouzaOpenTeacherEditor(td, course, redraw);
+    });
+  }
+  // 担当の先生を選ぶ小さな窓: 今の先生を札で並べ（× で外す）、下の一覧から何人でも足せる
+  function kouzaOpenTeacherEditor(td, course, redraw) {
+    document.getElementById('kz-ed')?.remove();
+    const body = document.getElementById('kz-body'); const ed = document.createElement('div'); ed.id = 'kz-ed'; ed.className = 'kz-ed';
+    let teas = course.teas.slice();
+    const all = Object.keys(state.teacherCfg || {}); const deptOf = (t) => (state.teacherCfg[t] && state.teacherCfg[t].dept) || '（教科なし）';
+    const depts = [...new Set(all.map(deptOf))].sort((a, b) => { const ra = TEACHER_DEPT_ORDER.indexOf(canonicalDept(a)), rb = TEACHER_DEPT_ORDER.indexOf(canonicalDept(b)); return (ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb) || a.localeCompare(b, 'ja'); });
+    const draw = () => {
+      ed.innerHTML = `<div class="kz-ed-title">${escapeHtml(course.subj)}（${escapeHtml(course.cls.join(','))}）の担当</div>
+        <div class="kz-ed-chips">${teas.length ? teas.map((t, i) => `<span class="kz-chip">${escapeHtml(_kzTea(t))}<button type="button" data-rm="${i}" title="外す">×</button></span>`).join('') : '<span class="kz-ed-none">（先生がいません）</span>'}</div>
+        <select class="kz-ed-add"><option value="">＋ 先生を足す…</option>${depts.map(d => `<optgroup label="${escapeAttr(d)}">${all.filter(t => deptOf(t) === d && !teas.includes(t)).sort((a, b) => a.localeCompare(b, 'ja')).map(t => `<option value="${escapeAttr(t)}">${escapeHtml(_kzTea(t))}</option>`).join('')}</optgroup>`).join('')}</select>
+        <div class="kz-ed-btns"><button type="button" class="btn primary" data-ok="1">決定</button><button type="button" class="btn secondary" data-no="1">やめる</button></div>`;
+    };
+    draw(); body.appendChild(ed);
+    const r = td.getBoundingClientRect(), br = body.getBoundingClientRect();
+    ed.style.left = Math.max(8, Math.min(r.left - br.left + body.scrollLeft, body.clientWidth - 300)) + 'px'; ed.style.top = (r.bottom - br.top + body.scrollTop + 4) + 'px';
+    const close = () => { ed.remove(); document.removeEventListener('mousedown', outside, true); };
+    const outside = (e) => { if (!ed.contains(e.target)) close(); };
+    setTimeout(() => document.addEventListener('mousedown', outside, true), 0);
+    ed.addEventListener('change', (e) => { if (e.target.classList.contains('kz-ed-add') && e.target.value) { teas.push(e.target.value); draw(); } });
+    ed.addEventListener('click', (e) => {
+      const rm = e.target.closest('[data-rm]'); if (rm) { teas.splice(+rm.dataset.rm, 1); draw(); return; }
+      if (e.target.closest('[data-no]')) { close(); return; }
+      if (e.target.closest('[data-ok]')) {
+        if (!teas.length) { flash('先生を1人以上選んでください'); return; }
+        const same = teas.length === course.teas.length && teas.every((t, i) => t === course.teas[i]); close();
+        if (!same) { const res = kouzaSetTeachers(course, teas.join('・')); if (res.msg) flash(res.msg); redraw(); }
+      }
     });
   }
   // 入力した名前（略称でもよい）を、登録してある先生の名前に直す
@@ -184,7 +220,7 @@
 
   // ── Excel（様式に合わせた書式）
   function buildKouzaWorkbook() {
-    const m = kouzaModel(); const k = kouzaCfg(); const wb = XLSX.utils.book_new();
+    const m = kouzaModel(); const k = kouzaCfg(); const wb = XLSX.utils.book_new(); const hrGuess = kouzaHomeroomGuess();
     const F = 'ＭＳ Ｐゴシック'; const thin = { style: 'thin', color: { rgb: '000000' } }, med = { style: 'medium', color: { rgb: '000000' } };
     const st = (o = {}) => ({ font: { name: F, sz: o.sz || 12, bold: !!o.bold }, alignment: { horizontal: o.h || 'center', vertical: 'center', wrapText: o.wrap !== false, shrinkToFit: !!o.shrink }, ...(o.fill ? { fill: { patternType: 'solid', fgColor: { rgb: o.fill } } } : {}), ...(o.border === false ? {} : { border: { top: thin, bottom: thin, left: thin, right: thin } }) });
     const put = (ws, r, c, v, s) => { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: typeof v === 'number' ? 'n' : 's', s }; };
@@ -213,7 +249,7 @@
       put(ws, r, 0, kouzaTitle(null), { font: { name: F, sz: 20 }, alignment: { vertical: 'center' } }); merges.push({ s: { r, c: 0 }, e: { r, c: nMax } }); heights[r] = { hpt: 51 }; r++;
       put(ws, r, nMax - 1, k.version || '', { font: { name: F, sz: 14 }, alignment: { horizontal: 'right', vertical: 'center' } }); merges.push({ s: { r, c: Math.max(0, nMax - 1) }, e: { r, c: nMax } }); heights[r] = { hpt: 51 }; r++;
       for (const g of m.grades) {
-        const rows = [[{ v: '', kind: 'head' }, ...g.classes.map(c => ({ v: c.replace('-', '－'), kind: 'cls' }))], [{ v: '担任', kind: 'head' }, ...g.classes.map(c => ({ v: k.tannin[c] ?? '', kind: 'edit' }))], [{ v: '副担任', kind: 'head' }, ...g.classes.map(c => ({ v: k.fuku[c] ?? '', kind: 'edit' }))], [{ v: '学年付', kind: 'head' }, { v: k.tsuki[g.grade] ?? '', cs: g.classes.length, kind: 'edit' }]];
+        const rows = [[{ v: '', kind: 'head' }, ...g.classes.map(c => ({ v: c.replace('-', '－'), kind: 'cls' }))], [{ v: '担任', kind: 'head' }, ...g.classes.map(c => ({ ...kouzaHrValue('tannin', c, hrGuess), kind: 'edit' }))], [{ v: '副担任', kind: 'head' }, ...g.classes.map(c => ({ ...kouzaHrValue('fuku', c, hrGuess), kind: 'edit' }))], [{ v: '学年付', kind: 'head' }, { v: k.tsuki[g.grade] ?? '', cs: g.classes.length, kind: 'edit' }]];
         r = writeRows(ws, merges, rows, r, g.classes.length + 1, heights, 51) + 1; heights[r - 1] = { hpt: 51 };
       }
       ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(r, 1), c: nMax } }); ws['!merges'] = merges; ws['!rows'] = heights; ws['!cols'] = [{ wch: 12 }, ...Array(nMax).fill({ wch: 12 })];
@@ -287,11 +323,12 @@
     const x = n(a), y = n(b); if (x === y) return true; const [sh, lo] = x.length <= y.length ? [x, y] : [y, x]; return sh.length >= 2 && lo.startsWith(sh) && !/I$/.test(sh) && /^I{1,3}$/.test(lo.slice(sh.length)); // 「音楽」と「音楽Ⅰ」は同じとみる（「化学」と「化学基礎」、「数学Ⅰ」と「数学Ⅱ」は別）
   }
   function kouzaImportPlan(parsed) {
-    const m = kouzaModel(); const k = kouzaCfg(); const plan = { cfg: [], changes: [], manual: [], unmatched: [], unknown: [], same: 0 };
+    const m = kouzaModel(); const k = kouzaCfg(); const plan = { cfg: [], changes: [], manual: [], unmatched: [], unknown: [], same: 0 }; const hrGuess = kouzaHomeroomGuess();
     const tname = (t) => _kzTea(t);
     for (const g in parsed.grades) {
       const G = parsed.grades[g]; const mg = m.grades.find(x => x.grade === g);
-      for (const [f, obj] of [['enroll', G.enroll], ['tannin', G.tannin], ['fuku', G.fuku]]) for (const c in obj) if (String(k[f][c] ?? '') !== String(obj[c])) plan.cfg.push({ f, key: c, from: k[f][c] ?? '', to: obj[c] });
+      // 担任・副担任は、今の表に出ている名前（入力が無ければ推定）と比べる
+      for (const [f, obj] of [['enroll', G.enroll], ['tannin', G.tannin], ['fuku', G.fuku]]) for (const c in obj) { const cur = f === 'enroll' ? (k[f][c] ?? '') : kouzaHrValue(f, c, hrGuess).v; if (String(cur) !== String(obj[c])) plan.cfg.push({ f, key: c, from: cur, to: obj[c] }); }
       if (G.tsuki && String(k.tsuki[g] ?? '') !== G.tsuki) plan.cfg.push({ f: 'tsuki', key: g, from: k.tsuki[g] ?? '', to: G.tsuki });
       if (!mg) { plan.unmatched.push(`${g}学年：駒入盤にこの学年のクラスがありません`); continue; }
       // 授業ごと・クラスごとに比べる。様式では2人の先生を2段に分けて書くことがあるので、まず全部の段を合わせた名前で比べる
