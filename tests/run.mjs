@@ -1431,6 +1431,34 @@ await test('◎○△✕ の数: 時間割の下の帯・プロパティ欄・�
   await pg.close2();
 });
 
+await test('担当者一覧: 学年ごとの表が出る・マスで担当を変えられる（配置はそのまま）・担任などを入力できる・Excel に同じ並びで書き出せる', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => openKouza()); await pg.waitForTimeout(400);
+  const a = await pg.evaluate(() => { const m = kouzaModel(); const pages = document.querySelectorAll('#kouza-overlay .kz-page').length;
+    const g = m.grades[0]; const s0 = g.subjects.find(s => s.required && s.rows.length === 1 && s.rows[0].every(c => c.course && c.course.cls.length === 1));
+    return { grades: m.grades.length, pages, classes: g.classes.length, subj: s0 && s0.name, ck: s0 && s0.rows[0][0].course.key, cols: document.querySelector('#kouza-overlay .kz-page[data-page="g' + g.grade + '"] .kz-table tr').children.length }; });
+  assert(a.grades >= 1 && a.pages === a.grades + 1, 'ページの数: ' + JSON.stringify(a));
+  assert(a.ck, '1クラス1人の必修の授業が見つからない（テストデータの確認）');
+  // マスを押して担当を変える
+  const before = await pg.evaluate((ck) => { const c = kouzaModel().grades.flatMap(g => g.subjects.flatMap(s => s.rows.flatMap(r => r.map(x => x.course)))).find(c => c && c.key === ck); return { ids: c.ids, teas: c.teas, pl: c.ids.map(id => JSON.stringify(state.placements[id] || null)), other: Object.keys(state.teacherCfg).find(t => !c.teas.includes(t)) }; }, a.ck);
+  await pg.locator(`#kouza-overlay td.kz-course[data-ck="${a.ck.replace(/"/g, '\\"')}"]`).first().click();
+  await pg.locator('#kouza-overlay .kz-input').fill(before.other); await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  const after = await pg.evaluate((b) => ({ teas: b.ids.map(id => (state.items[id] || {}).teas), pl: b.ids.map(id => JSON.stringify(state.placements[id] || null)) }), before);
+  assert(after.teas.every(t => t && t.length === 1 && t[0] === before.other), '担当が変わっていない: ' + JSON.stringify(after.teas));
+  assert(JSON.stringify(after.pl) === JSON.stringify(before.pl), '配置が変わった');
+  // 担任を入力する
+  const td = pg.locator('#kouza-overlay .kz-page[data-page^="g"] td.kz-edit[data-f="tannin"]').first();
+  await td.click(); await pg.keyboard.type('テスト担任'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(300);
+  assert(await pg.evaluate(() => Object.values(kouzaCfg().tannin).includes('テスト担任')), '担任が保存されていない');
+  // Excel
+  const x = await pg.evaluate(() => { const wb = buildKouzaWorkbook(); const ws = wb.Sheets[wb.SheetNames[1]]; const cells = Object.keys(ws).filter(k => k[0] !== '!');
+    return { names: wb.SheetNames, merges: (ws['!merges'] || []).length, tannin: cells.some(k => ws[k].v === 'テスト担任'), font: cells.every(k => !ws[k].s || !ws[k].s.font || ws[k].s.font.name === 'ＭＳ Ｐゴシック'), border: cells.filter(k => ws[k].s && ws[k].s.border).length, bytes: XLSX.write(wb, { type: 'array', bookType: 'xlsx' }).byteLength }; });
+  assert(x.names[0] === '担副一覧' && x.names.length === a.grades + 1, 'シート: ' + x.names);
+  assert(x.tannin && x.merges >= 3 && x.font && x.border > 20 && x.bytes > 4000, 'Excel の中身: ' + JSON.stringify(x));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
