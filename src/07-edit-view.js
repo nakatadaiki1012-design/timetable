@@ -412,7 +412,29 @@
       if (r && !r.checked) r.checked = true;
     }
   }
-  function renderGrid() {
+  /* 🔍 全体を見る: ボタンの段・在庫・プロパティをたたみ、表を画面に収まる大きさに縮める（コマの操作はそのままできる） */
+  let _fitAll = false;
+  function applyFitAll() {
+    const g = document.getElementById('grid'); const w = document.getElementById('grid-wrapper'); if (!g || !w) return;
+    document.body.classList.toggle('fit-all', _fitAll);
+    const b = document.getElementById('btn-fit-all'); if (b) { b.classList.toggle('primary', _fitAll); b.classList.toggle('secondary', !_fitAll); b.textContent = _fitAll ? '↩ 元の表示に戻す' : '🔍 全体を見る'; }
+    g.style.zoom = '';
+    if (!_fitAll) return;
+    const t = g.querySelector('table'); if (!t) return;
+    const z = Math.min(1, (w.clientWidth - 4) / t.offsetWidth, (w.clientHeight - 4) / t.offsetHeight);
+    g.style.zoom = String(Math.max(0.4, Math.floor(z * 100) / 100));
+  }
+  function toggleFitAll(on) { _fitAll = on == null ? !_fitAll : !!on; applyFitAll(); }
+  (function () {
+    const start = () => {
+      const b = document.getElementById('btn-fit-all'); if (b) b.onclick = () => toggleFitAll();
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && _fitAll && !document.querySelector('.modal-overlay.show, .modal.show, #ctx-menu.show')) toggleFitAll(false); });
+      let tm = null; window.addEventListener('resize', () => { if (!_fitAll) return; clearTimeout(tm); tm = setTimeout(applyFitAll, 120); });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  })();
+  function renderGrid() { _renderGridCore(); if (_fitAll) applyFitAll(); }
+  function _renderGridCore() {
     const live = $('#grid'); if (!live) return;
     // 表はまず画面の外で組み立て、最後に「前と変わった行だけ」を画面に差し替える（毎回全部を描き直すと重い）
     const root = document.createElement('div');

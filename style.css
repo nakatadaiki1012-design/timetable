@@ -7672,3 +7672,8 @@ body:not(.stock-top):not(.mobile) #stock-list .stock-sep { background: #e2e8f0 !
 .kz-ed-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 .kz-table td.kz-fday { font-weight: 700; }
 .kz-table td.kz-fsubj, .kz-table td.kz-ftea { font-size: 12px; white-space: normal; line-height: 1.1; }
+
+/* 🔍 全体を見る */
+body.fit-all #view-edit .tb-actions, body.fit-all #view-edit .tb-break, body.fit-all #stock-panel, body.fit-all #prop-panel, body.fit-all #split-prop, body.fit-all #split-stock, body.fit-all #split-top { display: none !important; }
+body.fit-all .edit-layout { display: flex !important; }
+body.fit-all #grid-wrapper { overflow: auto; }
