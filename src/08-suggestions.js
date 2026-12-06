@@ -1326,7 +1326,7 @@
       </div>
     `;
 
-      try { bindSmgArrowFocus(sugBox); requestAnimationFrame(() => drawSmgArrows(sugBox)); } catch (e) { }
+      try { bindSmgArrowFocus(sugBox); requestAnimationFrame(() => { fitSmgGrids(sugBox); drawSmgArrows(sugBox); }); } catch (e) { }
       // ── イベントバインド ──
       sugBox.querySelectorAll('.js-grid-kind').forEach(b => { b.onclick = () => { pack._gridKind = b.dataset.kind; render(); }; });
       sugBox.querySelectorAll('.js-best').forEach(row => {
@@ -1795,6 +1795,14 @@
   }
   // 小さい時間割の上に、コマの動きを矢印で描く（出るマスの中心 → 入るマスの中心。少し曲げて文字に重なりにくくする）
   const SMG_ARROW_COLORS = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#be185d', '#4d7c0f'];
+  // 動く先生（クラス）が多い時は、1人ぶんの表を2段階まで縮めて、スクロールなしで全員が見えるようにする
+  function fitSmgGrids(box) {
+    const g = box && box.querySelector('.idea-sug-grids'); if (!g) return 0;
+    g.classList.remove('smg-d1', 'smg-d2'); let lv = 0;
+    const over = () => { const last = g.lastElementChild; return !!last && last.getBoundingClientRect().bottom > Math.min(window.innerHeight, box.getBoundingClientRect().bottom) - 44; };
+    if (over()) { g.classList.add('smg-d1'); lv = 1; if (over()) { g.classList.remove('smg-d1'); g.classList.add('smg-d2'); lv = 2; } }
+    return lv;
+  }
   function drawSmgArrows(root) {
     if (!root) return;
     root.querySelectorAll('.smg-wrap[data-pairs]').forEach(wrap => {
