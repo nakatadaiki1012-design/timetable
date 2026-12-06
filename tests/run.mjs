@@ -1442,13 +1442,24 @@ await test('担当者一覧: 学年ごとの表が出る・マスで担当を変
   // マスを押して担当を変える
   const before = await pg.evaluate((ck) => { const c = kouzaModel().grades.flatMap(g => g.subjects.flatMap(s => s.rows.flatMap(r => r.map(x => x.course)))).find(c => c && c.key === ck); return { ids: c.ids, teas: c.teas, pl: c.ids.map(id => JSON.stringify(state.placements[id] || null)), other: Object.keys(state.teacherCfg).find(t => !c.teas.includes(t)) }; }, a.ck);
   await pg.locator(`#kouza-overlay td.kz-course[data-ck="${a.ck.replace(/"/g, '\\"')}"]`).first().click();
-  await pg.locator('#kouza-overlay .kz-input').fill(before.other); await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
+  await pg.locator('#kz-ed [data-rm="0"]').click(); await pg.locator('#kz-ed .kz-ed-add').selectOption(before.other); await pg.locator('#kz-ed [data-ok]').click(); await pg.waitForTimeout(500);
   const after = await pg.evaluate((b) => ({ teas: b.ids.map(id => (state.items[id] || {}).teas), pl: b.ids.map(id => JSON.stringify(state.placements[id] || null)) }), before);
   assert(after.teas.every(t => t && t.length === 1 && t[0] === before.other), '担当が変わっていない: ' + JSON.stringify(after.teas));
+  // 2人目を足す（一覧から何人でも選べる）
+  await pg.locator(`#kouza-overlay td.kz-course`).filter({ hasText: before.other }).first().click();
+  const second = await pg.evaluate((o) => Object.keys(state.teacherCfg).find(t => t !== o), before.other);
+  await pg.locator('#kz-ed .kz-ed-add').selectOption(second); await pg.locator('#kz-ed [data-ok]').click(); await pg.waitForTimeout(500);
+  const two = await pg.evaluate((b) => b.ids.map(id => (state.items[id] || {}).teas.join()), before);
+  assert(two.every(x => x === before.other + ',' + second), '2人の担当にならない: ' + JSON.stringify(two));
   assert(JSON.stringify(after.pl) === JSON.stringify(before.pl), '配置が変わった');
+  // 担任・副担任は、入力が無ければＬＨＲの担当から推定して薄い字で出る。⇄ で入れ替えられる
+  const hr = await pg.evaluate(() => { const g = kouzaHomeroomGuess(); const c = Object.keys(g).find(k => g[k].length >= 2); const td = document.querySelector(`#kouza-overlay .kz-page[data-page^="g"] td.kz-edit[data-f="tannin"][data-key="${c}"]`); return { c, guess: g[c], shown: td && td.dataset.shown, isGuess: td && td.classList.contains('kz-guess') }; });
+  if (hr.c) { assert(hr.shown === hr.guess[0] && hr.isGuess, '担任の推定が出ていない: ' + JSON.stringify(hr));
+    await pg.evaluate((c) => document.querySelector(`#kouza-overlay .kz-swap[data-swap="${c}"]`).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })), hr.c); await pg.waitForTimeout(200);
+    assert(await pg.evaluate((h) => kouzaCfg().tannin[h.c] === h.guess[1] && kouzaCfg().fuku[h.c] === h.guess[0], hr), '入れ替えができない'); }
   // 担任を入力する
   const td = pg.locator('#kouza-overlay .kz-page[data-page^="g"] td.kz-edit[data-f="tannin"]').first();
-  await td.click(); await pg.keyboard.type('テスト担任'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(300);
+  await td.click(); await pg.waitForTimeout(100); await pg.keyboard.type('テスト担任'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(300);
   assert(await pg.evaluate(() => Object.values(kouzaCfg().tannin).includes('テスト担任')), '担任が保存されていない');
   // Excel
   const x = await pg.evaluate(() => { const wb = buildKouzaWorkbook(); const ws = wb.Sheets[wb.SheetNames[1]]; const cells = Object.keys(ws).filter(k => k[0] !== '!');
@@ -1462,7 +1473,7 @@ await test('担当者一覧: 学年ごとの表が出る・マスで担当を変
 await test('担当者一覧の取り込み: 書き出した Excel を読み直すと変更0・先生を書きかえた Excel では、その授業だけが変わる（配置はそのまま）', async () => {
   const pg = await openApp();
   const r = await pg.evaluate(() => {
-    kouzaCfg().tannin['1-1'] = '先生A1'; kouzaCfg().enroll['1-1'] = '40';
+    kouzaCfg().tannin['1-1'] = 'テスト担任X'; kouzaCfg().enroll['1-1'] = '40';
     const bytes = XLSX.write(buildKouzaWorkbook(), { type: 'array', bookType: 'xlsx' });
     const wb = XLSX.read(bytes, { type: 'array' }); const parsed = parseKouzaWorkbook(wb); const plan0 = kouzaImportPlan(parsed);
     // 1クラス1人の授業を1つ選び、Excel の中のその先生を別の先生に書きかえる
@@ -1480,7 +1491,7 @@ await test('担当者一覧の取り込み: 書き出した Excel を読み直�
   assert(r.p0[0] === 0 && r.p0[1] === 0 && r.p0[2] === 0 && r.p0[3] === 0 && r.p0[4] > 10, '書き出したものを読み直したのに変更がある: ' + JSON.stringify(r.p0));
   assert(r.p1.length === 1 && r.p1[0] === r.key, '書きかえた授業だけが変わるはず: ' + JSON.stringify(r.p1));
   assert(r.teaNow.every(t => t === r.other) && r.samePl, '担当が変わっていない／配置が変わった: ' + JSON.stringify(r.teaNow));
-  assert(r.tannin === '先生A1', '担任が取り込まれていない: ' + r.tannin);
+  assert(r.tannin === 'テスト担任X', '担任が取り込まれていない: ' + r.tannin);
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });
