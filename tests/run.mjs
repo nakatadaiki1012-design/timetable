@@ -1559,6 +1559,23 @@ await test('担当者一覧の自由選択: 学年の全クラスが1つのま�
   await pg.close2();
 });
 
+await test('🔍 全体を見る: 表が画面に収まり、在庫などはたたまれる。コマは選べて、Esc で元に戻る', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const m = () => pg.evaluate(() => { const w = document.getElementById('grid-wrapper').getBoundingClientRect(); const t = document.querySelector('#grid table').getBoundingClientRect(); const sp = document.getElementById('stock-panel');
+    return { fits: t.bottom <= w.bottom + 1 && t.right <= w.right + 1, stock: getComputedStyle(sp).display !== 'none', on: document.body.classList.contains('fit-all') }; });
+  const a = await m(); assert(!a.fits && a.stock && !a.on, 'はじめの状態が想定と違う: ' + JSON.stringify(a));
+  await pg.click('#btn-fit-all'); await pg.waitForTimeout(300);
+  const b = await m(); assert(b.fits && !b.stock && b.on, '全体が収まっていない: ' + JSON.stringify(b));
+  await pg.locator('#grid .lesson[data-id]').first().click(); await pg.waitForTimeout(200);
+  assert(await pg.evaluate(() => !!state.ui.selectedId || !!document.querySelector('#grid .lesson.selected, #grid .lesson.sel')), 'コマが選べない');
+  await pg.evaluate(() => rerenderAll()); const b2 = await m(); assert(b2.fits, '描き直すと収まらなくなる');
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
+  const c = await m(); assert(!c.on && c.stock, 'Esc で戻らない: ' + JSON.stringify(c));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
