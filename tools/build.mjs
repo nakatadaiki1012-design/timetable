@@ -11,11 +11,24 @@ const dir = path.join(root, 'src');
 const files = fs.readdirSync(dir).filter(f => /^\d\d-.*\.js$/.test(f)).sort();
 const built = Buffer.concat(files.map(f => fs.readFileSync(path.join(dir, f))));
 const target = path.join(root, 'script.js');
+// index.html の script.js / style.css に「?v=中身の指紋」を付ける。中身が変わると名前が変わるので、
+// ブラウザが古いファイルを使い続けない（直したのに画面に出ない、を防ぐ）
+import crypto from 'crypto';
+const htmlPath = path.join(root, 'index.html');
+const stamp = (buf) => crypto.createHash('sha1').update(buf).digest('hex').slice(0, 10);
+const stampedHtml = () => {
+  const css = fs.readFileSync(path.join(root, 'style.css'));
+  return fs.readFileSync(htmlPath, 'utf8')
+    .replace(/(<script src="script\.js)(\?v=[0-9a-f]+)?(")/, `$1?v=${stamp(built)}$3`)
+    .replace(/(<link rel="stylesheet" href="style\.css)(\?v=[0-9a-f]+)?(")/, `$1?v=${stamp(css)}$3`);
+};
 if (process.argv.includes('--check')) {
   const cur = fs.existsSync(target) ? fs.readFileSync(target) : Buffer.alloc(0);
   if (!cur.equals(built)) { console.error('script.js が src/ の内容と一致しません。src/ を直してから「npm run build」を実行してください（script.js を直接書き換えない）。'); process.exit(1); }
+  if (fs.readFileSync(htmlPath, 'utf8') !== stampedHtml()) { console.error('index.html の ?v= が、今の script.js / style.css と合っていません。「npm run build」を実行してください。'); process.exit(1); }
   console.log(`script.js は src/ の ${files.length} 部品と一致`);
 } else {
   fs.writeFileSync(target, built);
+  fs.writeFileSync(htmlPath, stampedHtml());
   console.log(`script.js を作成（${files.length} 部品, ${built.length} バイト）`);
 }
