@@ -12991,7 +12991,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
        ・在籍／担任／副担任／学年付 は、この表に直接入力する（state.settings.kouza に保存）
        ・Excel へ、同じ並び・罫線・灰色・つないだマスで書き出す
   ======================= */
-  function kouzaCfg() { const s = state.settings; if (!s.kouza || typeof s.kouza !== 'object') s.kouza = {}; const k = s.kouza; for (const f of ['tannin', 'fuku', 'tsuki', 'enroll']) if (!k[f] || typeof k[f] !== 'object') k[f] = {}; return k; }
+  function kouzaCfg() { const s = state.settings; if (!s.kouza || typeof s.kouza !== 'object') s.kouza = {}; const k = s.kouza; for (const f of ['tannin', 'fuku', 'tsuki', 'enroll', 'bandNames']) if (!k[f] || typeof k[f] !== 'object') k[f] = {}; return k; }
   const _kzTea = (t) => (state.teacherCfg[t] && state.teacherCfg[t].abbr) || t;
   const _kzIsClass = (c) => /^\d+-\d+$/.test(c);
   function kouzaModel() {
@@ -13003,7 +13003,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       // 同時展開のまとまり（選択・体育など）は、中の科目ごとに分ける（イデアのファイルから読んだ「科目・先生・教室」の組を使う）
       const parts = Array.isArray(it.members) && it.members.length
         ? [...new Set(it.members.map(mm => mm.subj))].map(sj => { const ms = it.members.filter(mm => mm.subj === sj); return { subj: sj, subjKey: sj, teas: [...new Set(ms.map(mm => mm.tea))], rooms: [...new Set(ms.map(mm => mm.room).filter(Boolean))], block: it.subj }; })
-        : [{ subj: it.subj, subjKey: it.subjKey, teas: (it.teas || []).slice(), rooms: (it.rooms || []).slice(), block: null }];
+        : (it.simul && it.realSubj && !/ \/ /.test(it.realSubj) && it.realSubj !== it.subj
+          ? [{ subj: it.realSubj, subjKey: it.realSubj, teas: (it.teas || []).slice(), rooms: (it.rooms || []).slice(), block: it.subj }] // 中の科目が1つのまとまり（数学Ⅰ11・数学Ⅰ12 … → 数学Ⅰ）
+          : [{ subj: it.subj, subjKey: it.subjKey, teas: (it.teas || []).slice(), rooms: (it.rooms || []).slice(), block: null }]);
       for (const pt of parts) {
         const key = pt.subjKey + '|' + (it.cls || []).join(',') + '|' + pt.teas.join(',') + (pt.block ? '|' + pt.block : '');
         let c = cmap.get(key); if (!c) { c = { key, subj: pt.subj, subjKey: pt.subjKey, cls, teas: pt.teas, rooms: pt.rooms, block: pt.block, ids: [], srcIds: [], ord: ord++ }; cmap.set(key, c); }
@@ -13016,8 +13018,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const classes = clsAll.filter(c => c.split('-')[0] === g); const ci = (c) => classes.indexOf(c);
       const mine = courses.filter(c => c.cls.some(x => classes.includes(x)));
       const bySubj = new Map(); for (const c of mine) { if (!bySubj.has(c.subjKey)) bySubj.set(c.subjKey, []); bySubj.get(c.subjKey).push(c); }
-      const subjects = [...bySubj.entries()].map(([subjKey, list]) => {
-        // 行に詰める: クラスの並びで重ならない授業は同じ行に
+      // 行に詰める: クラスの並びで重ならない授業は同じ行に。となり合うクラスが同じ授業ならマスをつなげる
+      const pack = (list) => {
         const rows = [];
         for (const c of list.slice().sort((a, b) => Math.min(...a.cls.map(ci).filter(i => i >= 0)) - Math.min(...b.cls.map(ci).filter(i => i >= 0)) || a.ord - b.ord)) {
           const idx = c.cls.map(ci).filter(i => i >= 0).sort((a, b) => a - b);
@@ -13025,16 +13027,35 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           for (const i of idx) r[i] = c;
         }
         const has = classes.map((_, i) => rows.some(r => r[i]));
-        // マスにまとめる: となり合うクラスが同じ授業ならつなげる
         const cells = rows.map(r => { const out = []; for (let i = 0; i < classes.length; i++) { const c = r[i]; let j = i; while (j + 1 < classes.length && r[j + 1] === c && (c || has[i] === has[j + 1])) j++; out.push({ c0: i, c1: j, course: c, gray: !c && !has[i] }); i = j; } return out; });
-        return { subjKey, name: list[0].subj, required: has.every(Boolean), rows: cells, rank: deptRank(subjKey), ord: Math.min(...list.map(c => c.ord)) };
+        return { has, cells };
+      };
+      const subjects = [...bySubj.entries()].map(([subjKey, list]) => {
+        const pk = pack(list);
+        return { subjKey, name: list[0].subj, required: pk.has.every(Boolean), rows: pk.cells, rank: deptRank(subjKey), ord: Math.min(...list.map(c => c.ord)) };
       }).sort((a, b) => (a.required ? 0 : 1) - (b.required ? 0 : 1) || a.rank - b.rank || a.ord - b.ord);
-      return { grade: g, classes, subjects };
+      // 帯（選択のまとまり）: 同じ同時展開のまとまりに一緒に入っている科目どうしを、同じ帯とみる（例: 日本史探究・世界史探究・化学・物理）
+      const par = {}; const find = (x) => (par[x] === undefined || par[x] === x) ? (par[x] = x) : (par[x] = find(par[x]));
+      const blocks = new Map(); // まとまり（名前＋クラス）→ 中の授業
+      for (const c of mine) if (c.block) { const bk = c.block + '|' + c.cls.join(','); if (!blocks.has(bk)) blocks.set(bk, []); blocks.get(bk).push(c); }
+      for (const cs of blocks.values()) for (const c of cs) par[find(c.subjKey)] = find(cs[0].subjKey);
+      const bandOf = {}; for (const cs of blocks.values()) if (new Set(cs.map(c => c.subjKey)).size > 1) for (const c of cs) bandOf[find(c.subjKey)] = 1;
+      const bands = Object.keys(bandOf).map(root => {
+        const subjKeys = subjects.filter(sb => blocks.size && find(sb.subjKey) === root).map(sb => sb.subjKey);
+        const list = [...blocks.entries()].filter(([, cs]) => find(cs[0].subjKey) === root).map(([bk, cs], i) => ({ key: 'band|' + bk, band: true, cls: cs[0].cls, ord: Math.min(...cs.map(c => c.ord)), block: cs[0].block, ids: [...new Set(cs.flatMap(c => c.ids))], parts: cs.slice().sort((a, b2) => subjKeys.indexOf(a.subjKey) - subjKeys.indexOf(b2.subjKey)) }));
+        // まとまりに入っていない授業（1クラスだけで開く 言語文化 など）も、同じ帯の行に入れる
+        for (const c of mine) if (!c.block && subjKeys.includes(c.subjKey)) list.push({ key: 'band|' + c.key, band: true, cls: c.cls, ord: c.ord, block: null, ids: c.ids, parts: [c] });
+        const pk = pack(list);
+        return { key: g + '|' + subjKeys.join('/'), subjKeys, names: subjKeys.map(k2 => (subjects.find(sb => sb.subjKey === k2) || {}).name || k2), rows: pk.cells, ord: Math.min(...list.map(c => c.ord)) };
+      }).sort((a, b) => a.ord - b.ord);
+      for (const sb of subjects) sb.inBand = bands.some(bd => bd.subjKeys.includes(sb.subjKey));
+      return { grade: g, classes, subjects, bands };
     });
     return { grades };
   }
   function kouzaCellText(course, classes) {
     if (!course) return '';
+    if (course.band) return course.parts.map(pt => `${pt.subj} ${kouzaCellText(pt, classes)}`).join('\n');
     const tea = course.teas.map(_kzTea).join('・');
     const room = (course.rooms || []).find(r => r && !_kzIsClass(r)) || ((course.cls.length > 1 && course.rooms[0]) || '');
     return tea + (room && course.cls.length > 1 && !/グラウンド|体育館/.test(room) ? `(${room})` : '');
@@ -13047,13 +13068,16 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     rows.push([{ v: '', rs: 3, kind: 'cat' }, { v: '担任', kind: 'head' }, ...g.classes.map(c => ({ v: k.tannin[c] ?? '', kind: 'edit', f: 'tannin', key: c }))]);
     rows.push([{ v: '副担任', kind: 'head' }, ...g.classes.map(c => ({ v: k.fuku[c] ?? '', kind: 'edit', f: 'fuku', key: c }))]);
     rows.push([{ v: '学年付', kind: 'head' }, { v: k.tsuki[g.grade] ?? '', cs: n, kind: 'edit', f: 'tsuki', key: g.grade }]);
-    const cats = [['必修', g.subjects.filter(s => s.required)], ['選択', g.subjects.filter(s => !s.required)]];
+    const bandMode = k.bandMode !== false && (g.bands || []).length > 0; // 選択の授業を、帯ごとに1行にまとめる
+    const bandRows = bandMode ? g.bands.map((bd, i) => ({ band: bd, name: k.bandNames[bd.key] ?? ('選択' + ('①②③④⑤⑥⑦⑧⑨'[i] || (i + 1))), rows: bd.rows })) : [];
+    const rest = g.subjects.filter(s => !(bandMode && s.inBand));
+    const cats = [['必修', rest.filter(s => s.required)], ['選択', bandRows.concat(rest.filter(s => !s.required))]];
     for (const [cat, list] of cats) {
       const total = list.reduce((a, s) => a + s.rows.length, 0); if (!total) continue; let first = true;
       for (const s of list) s.rows.forEach((cells, ri) => {
         const row = []; if (first) { row.push({ v: cat, rs: total, kind: 'cat' }); first = false; }
-        if (ri === 0) row.push({ v: s.name, rs: s.rows.length, kind: 'subj' });
-        for (const c of cells) row.push({ v: kouzaCellText(c.course, g.classes), cs: c.c1 - c.c0 + 1, kind: c.course ? 'course' : (c.gray ? 'gray' : 'blank'), course: c.course });
+        if (ri === 0) row.push(s.band ? { v: s.name, rs: s.rows.length, kind: 'edit', f: 'bandNames', key: s.band.key, sub: s.band.names.join('・') } : { v: s.name, rs: s.rows.length, kind: 'subj' });
+        for (const c of cells) row.push({ v: kouzaCellText(c.course, g.classes), cs: c.c1 - c.c0 + 1, kind: c.course ? (c.course.band ? 'band' : 'course') : (c.gray ? 'gray' : 'blank'), course: c.course });
         rows.push(row);
       });
     }
@@ -13066,7 +13090,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const m = kouzaModel(); const k = kouzaCfg(); const esc = escapeHtml;
     const table = (rows, n) => `<table class="kz-table" style="--kz-n:${n}"><tbody>${rows.map(r => `<tr>${r.map(c => {
       const attrs = `${c.cs > 1 ? ` colspan="${c.cs}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}`;
-      if (c.kind === 'edit') return `<td class="kz-edit"${attrs} contenteditable="true" data-f="${c.f}" data-key="${escapeAttr(c.key)}" title="ここに直接入力できます">${esc(String(c.v))}</td>`;
+      if (c.kind === 'edit') return `<td class="kz-edit${c.f === 'bandNames' ? ' kz-subj kz-bandname' : ''}"${attrs} contenteditable="true" data-f="${c.f}" data-key="${escapeAttr(c.key)}" title="${escapeAttr(c.sub ? `この帯の科目：${c.sub}\n帯の名前は直接入力できます` : 'ここに直接入力できます')}">${esc(String(c.v))}</td>`;
+      if (c.kind === 'band') return `<td class="kz-band${(c.cs || 1) > 1 ? ' kz-band-wide' : ''}"${attrs} title="${escapeAttr(c.course.block ? `同時展開のまとまり：${c.course.block}（${c.course.cls.join(',')}）` : c.course.parts[0].subj + '（' + c.course.cls.join(',') + '）')}">${c.course.parts.map(pt => `<div><span class="kz-bs">${esc(pt.subj)}</span> ${esc(kouzaCellText(pt))}</div>`).join('')}</td>`;
       if (c.kind === 'course') return `<td class="kz-course${String(c.v).length > 6 * (c.cs || 1) ? ' kz-long' : ''}"${attrs} data-ck="${escapeAttr(c.course.key)}" title="${escapeAttr(`${c.course.subj}（${c.course.cls.join(',')}）週${c.course.ids.length}コマ` + (c.course.block ? `\n同時展開のまとまり：${c.course.block}` : '\n押すと担当の先生を変えられます'))}">${esc(c.v)}</td>`;
       return `<td class="kz-${c.kind}"${attrs}>${esc(String(c.v))}</td>`;
     }).join('')}</tr>`).join('')}</tbody></table>`;
@@ -13086,6 +13111,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     ov.innerHTML = `<div class="kz-bar no-print"><b>📋 担当者一覧</b>
       <label>年度の表記 <input id="kz-year" type="text" value="${escapeAttr(k.year || '')}" placeholder="例: 2026年度" style="width:9em"></label>
       <label>版の表記 <input id="kz-version" type="text" value="${escapeAttr(k.version || '')}" placeholder="例: ②20260403版" style="width:11em"></label>
+      <label title="選択の授業を、同じ帯（同じまとまりに入っている科目どうし）ごとに1行にまとめます"><input id="kz-bandmode" type="checkbox" ${k.bandMode !== false ? 'checked' : ''}> 選択を帯ごとに1行</label>
       <span class="kz-hint">先生の名前のマスを押すと担当を変えられます。在籍・担任・副担任・学年付は直接入力できます。</span>
       <span style="flex:1"></span>
       <button id="kz-import" class="btn secondary" type="button" title="同じ様式の Excel から、担当の先生・担任・在籍などを読み取ります。変わる所を確かめてから取り込みます">📥 Excel から取り込む</button><input id="kz-import-file" type="file" accept=".xlsx,.xls" style="display:none">
@@ -13102,6 +13128,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     ov.querySelector('#kz-xlsx').onclick = () => exportKouzaExcel();
     ov.querySelector('#kz-import').onclick = () => ov.querySelector('#kz-import-file').click();
     ov.querySelector('#kz-import-file').onchange = async (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) await kouzaImportFile(f, redraw); };
+    ov.querySelector('#kz-bandmode').onchange = (e) => { kouzaCfg().bandMode = e.target.checked; markDirty('kouza'); redraw(); };
     ov.querySelector('#kz-year').onchange = (e) => { kouzaCfg().year = e.target.value.trim(); markDirty('kouza'); redraw(); };
     ov.querySelector('#kz-version').onchange = (e) => { kouzaCfg().version = e.target.value.trim(); markDirty('kouza'); redraw(); };
     const body = ov.querySelector('#kz-body');
@@ -13147,11 +13174,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const writeRows = (ws, merges, rows, r0, nCols, heights, hpt) => {
       const used = {}; // 上の行から伸びているマス
       rows.forEach((row, ri) => {
-        const r = r0 + ri; let c = 0; heights[r] = { hpt };
+        const r = r0 + ri; let c = 0; const lines = Math.max(1, ...row.map(x => String(x.v).split('\n').length)); heights[r] = { hpt: Math.max(hpt, lines * 15 + 8) };
         for (const cell of row) {
           while (used[r + ',' + c]) c++;
           const cs = cell.cs || 1, rs = cell.rs || 1;
-          const s = cell.kind === 'gray' ? st({ fill: '808080' }) : cell.kind === 'cls' ? st({ sz: 14, bold: true }) : cell.kind === 'cat' ? st({ sz: 12 }) : cell.kind === 'subj' || cell.kind === 'head' ? st({ sz: 12, shrink: true, wrap: false }) : st({ sz: 12, shrink: (String(cell.v).length > 5 * cs), wrap: false });
+          const s = cell.kind === 'gray' ? st({ fill: '808080' }) : cell.kind === 'cls' ? st({ sz: 14, bold: true }) : cell.kind === 'cat' ? st({ sz: 12 }) : cell.kind === 'band' ? st({ sz: 10, wrap: true }) : cell.kind === 'subj' || cell.kind === 'head' || cell.f === 'bandNames' ? st({ sz: 12, shrink: true, wrap: false }) : st({ sz: 12, shrink: (String(cell.v).length > 5 * cs), wrap: false });
           const num = cell.f === 'enroll' && /^\d+$/.test(String(cell.v)) ? Number(cell.v) : cell.v;
           for (let dr = 0; dr < rs; dr++) for (let dc = 0; dc < cs; dc++) { put(ws, r + dr, c + dc, dr || dc ? '' : num, s); used[(r + dr) + ',' + (c + dc)] = 1; }
           if (cs > 1 || rs > 1) merges.push({ s: { r, c }, e: { r: r + rs - 1, c: c + cs - 1 } });
