@@ -155,6 +155,16 @@ await test('イデアの.ideファイルを読み込める', async () => {
   await pg.close2();
 });
 
+await test('新しい版のイデアのファイル（.idex。1件の行数が多く、授業の番号が飛んでいる）も、古い版と同じ中身に読める', async () => {
+  const sig = (pg) => pg.evaluate(() => Object.values(state.items).map(it => { const p = state.placements[it.id]; return [it.subj, (it.cls || []).join('+'), (it.teas || []).join('+'), (it.rooms || []).join('+'), it.span || 1, p ? p.day + '#' + p.period : '-'].join('|'); }).sort().join('\n'));
+  const a = await openApp({ load: 'sample-idea.ide' }); const sa = await sig(a); await a.close2();
+  const b = await openApp({ load: 'sample-idea-new.idex' }); const sb = await sig(b); const c = await counts(b);
+  assert(c.placed === FIX_PLACED, `配置数が違う ${c.placed} 期待 ${FIX_PLACED}`);
+  assert(await hardViolations(b) === 0, '衝突がある');
+  assert(sa === sb, '古い版と中身が違う');
+  await b.close2();
+});
+
 await test('ルールの点数: 好ましくない所を数え、学校設定で重みを変えられる', async () => {
   const pg = await openApp();
   const r = await pg.evaluate(() => {

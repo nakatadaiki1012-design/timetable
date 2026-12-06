@@ -49,6 +49,7 @@
     bLines.push(src.subarray(st));
     const dec = new TextDecoder('shift_jis');
     const L = bLines.map(b => dec.decode(b));
+    if (_ideIsNewFormat(L)) throw new Error('新しい版のイデアのファイル（.idex の形）への書き戻しには、まだ対応していません');
     const N = L.length;
     const idx = {};
     for (let i = 0; i < N; i++) { const m = /^"([A-Za-z-]+):",(\d+)$/.exec(L[i]); if (m) idx[m[1]] = [i, parseInt(m[2], 10)]; }
@@ -484,6 +485,52 @@
 
   /* イデアのAI時間割 ネイティブ .ide ファイル（Shift-JIS CSV形式）をパースして
      classmatch の state に変換するユーティリティ関数群 */
+  // 新しい版のイデア（先頭行が「2024,1」のような版の番号。拡張子 .idex）は、1件あたりの行数が古い版より多い。
+  // ここで古い版と同じ行の並びに直してから読む。並びが想定と違う時は null（＝直さずに読む）
+  function _ideIsNewFormat(lines) { return /^\d{4}(,\d+)?$/.test((lines[0] || '').trim()) && /^2000,/.test(lines[2] || ''); }
+  function _ideNormalizeNew(lines) {
+    if (!_ideIsNewFormat(lines)) return null;
+    const L = lines.slice(2); const out = []; let i = 0;
+    const isSec = (l) => /^"([A-Za-z-]+):",(\d+)\s*$/.exec(l || '');
+    const num0 = (l) => parseInt(String(l || '').split(',')[0], 10);
+    // 配置の格子などは、授業を「上から何番目か」で指している（先頭の番号は、消した授業があると飛ぶ）。先頭の番号を順番にそろえる
+    const seq = (l, c) => String(l || '').replace(/^\s*-?\d+/, String(c));
+    const fixed = (n, keep, total) => { for (let c = 0; c <= n; c++) { out.push(seq(L[i], c)); for (let k = 1; k < keep; k++) out.push(L[i + k]); i += total; } };
+    while (i < L.length) {
+      const m = isSec(L[i]);
+      if (!m) { out.push(L[i++]); continue; }
+      const name = m[1], n = parseInt(m[2], 10); out.push(L[i++]);
+      if (name === 'CLASS' || name === 'ROOM' || name === 'LESSON' || name === 'TEACH') fixed(n, 3, 5);
+      else if (name === 'JUGYO') {
+        for (let c = 0; c <= n; c++) {
+          out.push(seq(L[i], c), L[i + 1], L[i + 2], L[i + 3]); const k = num0(L[i + 3]); if (isNaN(k)) return null;
+          i += 6; for (let j = 0; j < k; j++) out.push(L[i++]);
+        }
+      } else if (name === 'SJYUGYO') {
+        for (let c = 0; c <= n; c++) {
+          out.push(seq(L[i], c), L[i + 1], L[i + 2]); const mem = num0(L[i + 2]); if (isNaN(mem)) return null; i += 3;
+          for (let j = 0; j <= mem; j++) {
+            const f = String(L[i] || '').split(',').slice(0, 4).join(',');
+            const names = String(L[i + 2] || '').replace(/^"|"\s*$/g, '').split('","').join('');
+            out.push(`${f},"${String(L[i + 1] || '')}","${names}"`); i += 3;
+          }
+          const k = num0(L[i]); if (isNaN(k)) return null; out.push(String(k)); i += 3;
+          for (let j = 0; j < k; j++) out.push(L[i++]);
+        }
+      } else if (/^J-/.test(name)) {
+        // 配置の格子: 新しい版は2行目の先頭が 0 のまま。古い版と同じく「入っている数」にそろえる
+        while (i < L.length && !isSec(L[i])) {
+          const k = num0(L[i]); if (isNaN(k)) { out.push(L[i++]); continue; }
+          if (k === 0) { out.push(L[i], L[i + 1], L[i + 2]); i += 3; continue; }
+          const f = String(L[i + 1] || '').split(','); if (!(parseInt(f[0], 10) > 0)) f[0] = String(k);
+          out.push(L[i], f.join(',')); i += 2; for (let j = 0; j <= k; j++) out.push(L[i++]);
+        }
+      } else continue;
+      // 次の欄の見出しに、ちょうど着いているはず。ずれていたら、直すのをやめる
+      if (i < L.length && !isSec(L[i])) return null;
+    }
+    return out;
+  }
   function _parseIdeaNativeIde(buffer) {
     // Shift-JIS デコード
     let text;
@@ -492,7 +539,9 @@
     } catch (e) {
       text = new TextDecoder('shift_jis').decode(buffer);
     }
-    const lines = text.split(/\r?\n/);
+    let lines = text.split(/\r?\n/);
+    const _newFmt = _ideIsNewFormat(lines);
+    if (_newFmt) { const nl = _ideNormalizeNew(lines); if (nl) lines = nl; }
 
     // CSV フィールドパーサ（引用符対応）
     function parseLine(s) {
@@ -1257,6 +1306,9 @@
             if (prev && prev.day === r.day && r.period === prev.period + 1 && (r.period - runStart) % meta.span !== 0) { prev = r; continue; }
             kept.push(r); runStart = r.period; prev = r;
           }
+          // 同じブロックに「2時間続き」と「1時間だけ」が混ざることがある（例: 保体の連続と単独）。続きの時間が無い所は1時間にする
+          const has = new Set(list.map(r => r.day + '#' + r.period));
+          for (const r of kept) { let n = 1; while (n < meta.span && has.has(r.day + '#' + (r.period + n))) n++; r._span = n; }
           list = kept;
         }
         for (const r of list) {
@@ -1265,7 +1317,7 @@
           items[id] = {
             id, subj: meta.name, subjKey: meta.name,
             cls: Array.from(r.classes), teas: Array.from(r.teachers), rooms: Array.from(r.rooms),
-            span: meta.span, simul: true, realSubj: meta.real.join(' / '),
+            span: r._span || meta.span, simul: true, realSubj: meta.real.join(' / '),
             ...((meta.members || []).some(mm => r.teachers.has(mm.tea)) ? { members: meta.members.filter(mm => r.teachers.has(mm.tea)) } : {}),
           };
           placements[id] = { day: r.day, period: r.period, locked: false };
