@@ -34,7 +34,6 @@
 ```
 npm install
 npm test                      # アプリ全体（14項目）
-npm run test:cloud            # クラウドのアクセスの決まり（Java が必要）
 ```
 
 ブラウザの場所を指定する場合は `CHROMIUM_PATH=/path/to/chrome npm test`。
