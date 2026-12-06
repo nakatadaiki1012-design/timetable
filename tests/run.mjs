@@ -1114,7 +1114,7 @@ await test('教員の教科順が指定どおり', async () => {
   await pg.close2();
 });
 
-await test('学校のルール: 自選は名前の曜日だけ（時限の決まりは無い）・3年体育の公平性', async () => {
+await test('学校のルール: 自選は指定曜日の最後のコマだけ・3年体育の公平性', async () => {
   const pg = await openApp();
   const r = await pg.evaluate(() => {
     // 自選の試験用コマを一時的に作る
@@ -1122,11 +1122,11 @@ await test('学校のルール: 自選は名前の曜日だけ（時限の決ま
     invalidateIndex();
     const last = maxPeriod('Fri');
     const v = (d, p) => validatePlacement('__j', d, p, 'safe', null).blocks.some(b => /自選/.test(b));
-    const out = { lastOk: !v('Fri', last), midOk: !v('Fri', 1), otherDayBlocked: v('Thu', last) };
+    const out = { lastOk: !v('Fri', last), midBlocked: v('Fri', 1), otherDayBlocked: v('Thu', last) };
     delete state.items.__j; invalidateIndex();
     return out;
   });
-  assert(r.lastOk && r.midOk && r.otherDayBlocked, '自選のルール: ' + JSON.stringify(r));
+  assert(r.lastOk && r.midBlocked && r.otherDayBlocked, '自選のルール: ' + JSON.stringify(r));
   await pg.close2();
 });
 
