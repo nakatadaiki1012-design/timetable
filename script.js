@@ -10496,7 +10496,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       </div>
     `;
 
-      try { bindSmgArrowFocus(sugBox); requestAnimationFrame(() => drawSmgArrows(sugBox)); } catch (e) { }
+      try { bindSmgArrowFocus(sugBox); requestAnimationFrame(() => { fitSmgGrids(sugBox); drawSmgArrows(sugBox); }); } catch (e) { }
       // ── イベントバインド ──
       sugBox.querySelectorAll('.js-grid-kind').forEach(b => { b.onclick = () => { pack._gridKind = b.dataset.kind; render(); }; });
       sugBox.querySelectorAll('.js-best').forEach(row => {
@@ -10965,6 +10965,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
   // 小さい時間割の上に、コマの動きを矢印で描く（出るマスの中心 → 入るマスの中心。少し曲げて文字に重なりにくくする）
   const SMG_ARROW_COLORS = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#be185d', '#4d7c0f'];
+  // 動く先生（クラス）が多い時は、1人ぶんの表を2段階まで縮めて、スクロールなしで全員が見えるようにする
+  function fitSmgGrids(box) {
+    const g = box && box.querySelector('.idea-sug-grids'); if (!g) return 0;
+    g.classList.remove('smg-d1', 'smg-d2'); let lv = 0;
+    const over = () => { const last = g.lastElementChild; return !!last && last.getBoundingClientRect().bottom > Math.min(window.innerHeight, box.getBoundingClientRect().bottom) - 44; };
+    if (over()) { g.classList.add('smg-d1'); lv = 1; if (over()) { g.classList.remove('smg-d1'); g.classList.add('smg-d2'); lv = 2; } }
+    return lv;
+  }
   function drawSmgArrows(root) {
     if (!root) return;
     root.querySelectorAll('.smg-wrap[data-pairs]').forEach(wrap => {
@@ -21413,7 +21421,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.deepImprove = deepImprove; window.deepImproveUI = deepImproveUI; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.explainProblemCause = explainProblemCause; window.allowProblem = allowProblem; window.unallowProblem = unallowProblem; window.allowedProblemSet = allowedProblemSet; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.applyBlockPlacement = applyBlockPlacement; window.blockPlanTable = blockPlanTable; window.buildCheckWorkbook = buildCheckWorkbook; window.exportCheckExcel = exportCheckExcel; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.rebuildFixedSlots = rebuildFixedSlots; window.fixedSlotsOf = fixedSlotsOf; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.compareVersionsHTML = compareVersionsHTML; window.whatIfTargets = whatIfTargets; window.buildWhatIf = buildWhatIf; window.openWhatIf = openWhatIf; window.rebuildFromScratch = rebuildFromScratch; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves; window.gradeSuggestion = gradeSuggestion; window.sugRuleCounts = sugRuleCounts; window.sugPlacementsAfter = sugPlacementsAfter; window.sugEnrich = sugEnrich; window.sugLookahead = sugLookahead; window.sugDiffText = sugDiffText; window.showCellMarks = showCellMarks; window.cellQuickPlans = cellQuickPlans; window.clearCellMarks = clearCellMarks; window.initCellMarks = initCellMarks; window.sugSummaryFor = sugSummaryFor; window.openKouza = openKouza; window.kouzaModel = kouzaModel; window.buildKouzaWorkbook = buildKouzaWorkbook; window.kouzaSetTeachers = kouzaSetTeachers; window.kouzaCfg = kouzaCfg; window.kouzaHomeroomGuess = kouzaHomeroomGuess; window.parseKouzaWorkbook = parseKouzaWorkbook; window.kouzaImportPlan = kouzaImportPlan; window.applyKouzaImport = applyKouzaImport; window.sugAllFor = sugAllFor; window.cellMarksActive = () => _cmRun;
-      window.ideRewritePlacements = ideRewritePlacements; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
+      window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;
       window.invalidateIndex = invalidateIndex;

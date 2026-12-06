@@ -1583,6 +1583,31 @@ await test('🔍 全体を見る: 表が画面に収まり、在庫などはた�
   await pg.close2();
 });
 
+await test('提案の画面: 動く先生が多い時は、1人ぶんの表を縮めて全員がスクロールなしで見える', async () => {
+  const pg = await openApp();
+  await pg.setViewportSize({ width: 1440, height: 900 });
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const id = await pg.evaluate(() => Object.keys(state.items).filter(x => state.placements[x] && state.placements[x].day && !state.placements[x].locked && !isFixedSubjectItem(state.items[x]))[20]);
+  await pg.evaluate((id) => { openPropSuggestions._chainCount = 0; openPropSuggestions(id); }, id);
+  await pg.waitForFunction(() => openPropSuggestions._chainCount > 0, null, { timeout: 15000 }); await pg.waitForTimeout(500);
+  const r = await pg.evaluate(() => {
+    const box = document.getElementById('sug-popup-box'); const g = box.querySelector('.idea-sug-grids'); const b0 = g.querySelector('.smg-block'); const lv0 = fitSmgGrids(box);
+    const more = g.querySelector('.smg-more'); if (more) more.remove();
+    const vis = () => { const lim = Math.min(innerHeight, box.getBoundingClientRect().bottom); return [...g.querySelectorAll('.smg-block')].every(b => b.getBoundingClientRect().bottom <= lim); };
+    while (g.querySelectorAll('.smg-block').length < 8) g.appendChild(b0.cloneNode(true));
+    const lv8 = fitSmgGrids(box); const ok8 = vis(); const h8 = b0.getBoundingClientRect().height;
+    while (g.querySelectorAll('.smg-block').length < 12) g.appendChild(b0.cloneNode(true));
+    const lv12 = fitSmgGrids(box); const ok12 = vis(); drawSmgArrows(box);
+    return { lv0, lv8, ok8, lv12, ok12, h8, arrows: box.querySelectorAll('svg.smg-arrows').length };
+  });
+  assert(r.lv0 === 0, '少ない時は縮めない: ' + JSON.stringify(r));
+  assert(r.lv8 >= 1 && r.ok8, '8人で収まらない: ' + JSON.stringify(r));
+  assert(r.lv12 === 2 && r.ok12, '12人で収まらない: ' + JSON.stringify(r));
+  assert(r.arrows >= 1, '矢印が出ない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
