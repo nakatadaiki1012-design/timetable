@@ -1526,6 +1526,29 @@ await test('担当者一覧の帯: 同じまとまりに入っている選択の
   await pg.close2();
 });
 
+await test('担当者一覧の自由選択: 学年の全クラスが1つのまとまりの自選は、曜日ごとに横に並べた小さな表になる（行を重ねない）', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const cls = [...new Set(Object.values(state.items).flatMap(it => it.cls || []))].filter(c => /^1-\d+$/.test(c)).sort();
+    const mk = (id, day, mem) => { state.items[id] = { id, subj: `自由選択(${day})1`, subjKey: `自由選択(${day})1`, cls: cls.slice(), teas: mem.map(m => m.tea), rooms: [], span: 2, simul: true, realSubj: mem.map(m => m.subj).join(' / '), members: mem }; };
+    mk('__f1', '月', [{ subj: 'テスト表現', tea: '先生A1', room: '' }, { subj: '自選(月)テスト英語', tea: '先生F1', room: '' }, { subj: 'テスト器楽', tea: '先生H1', room: '' }]);
+    mk('__f2', '金', [{ subj: 'テスト音楽Ⅲ', tea: '先生H1', room: '' }, { subj: 'テストフード', tea: '先生I1', room: '' }]);
+    invalidateIndex(); kouzaCfg().bandMode = true; openKouza();
+    const page = document.querySelector('#kouza-overlay .kz-page[data-page="g1"]');
+    const days = [...page.querySelectorAll('td.kz-fday')].map(e => e.textContent.trim()); const subs = [...page.querySelectorAll('td.kz-fsubj')].map(e => e.textContent.trim());
+    const trs = [...page.querySelectorAll('tr')].filter(tr => tr.querySelector('.kz-fday, .kz-fsubj')).length;
+    const wb = buildKouzaWorkbook(); const ws = wb.Sheets[wb.SheetNames[1]]; const vals = Object.keys(ws).filter(k => k[0] !== '!').map(k => String(ws[k].v));
+    for (const id of ['__f1', '__f2']) delete state.items[id]; invalidateIndex();
+    return { n: cls.length, days, subs, trs, bandCells: page.querySelectorAll('td.kz-band').length, xl: ['自由選択', '月', '金', 'テスト英語', 'テストフード'].map(v => vals.includes(v)) };
+  });
+  assert(r.n >= 4, 'クラスが少ない（テストデータの確認）');
+  assert(r.days.join() === '月,金' && r.subs.length === 5 && r.subs.includes('テスト英語'), '曜日と科目: ' + JSON.stringify(r));
+  assert(r.trs === 4 && r.bandCells === 0, '行の数（見出し1＋科目3）: ' + JSON.stringify(r));
+  assert(r.xl.every(Boolean), 'Excel に出ていない: ' + JSON.stringify(r.xl));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

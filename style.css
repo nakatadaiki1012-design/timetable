@@ -7681,3 +7681,5 @@ body:not(.stock-top):not(.mobile) #stock-list .stock-sep { background: #e2e8f0 !
 .kz-ed-none { color: #94a3b8; }
 .kz-ed-add { width: 100%; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
 .kz-ed-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.kz-table td.kz-fday { font-weight: 700; }
+.kz-table td.kz-fsubj, .kz-table td.kz-ftea { font-size: 12px; white-space: normal; line-height: 1.1; }
