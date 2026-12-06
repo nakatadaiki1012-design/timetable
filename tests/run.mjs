@@ -1526,32 +1526,25 @@ await test('担当者一覧の帯: 同じまとまりに入っている選択の
   await pg.close2();
 });
 
-await test('担当者一覧の帯: 同じまとまりに入っている選択の科目は1行にまとまり、切り替えると科目ごとの行に戻る。中の科目が1つのまとまりは科目名で1行', async () => {
+await test('担当者一覧の自由選択: 学年の全クラスが1つのまとまりの自選は、曜日ごとに横に並べた小さな表になる（行を重ねない）', async () => {
   const pg = await openApp();
   const r = await pg.evaluate(() => {
-    const mk = (id, subj, cls, teas, extra) => { state.items[id] = { id, subj, subjKey: subj, cls, teas, rooms: [], span: 1, simul: true, ...extra }; };
-    // 選択のまとまり（テスト選A・テスト選B が同じ帯）を2つのクラスの組に作る
-    mk('__b1', 'テスト帯12', ['1-1', '1-2'], ['先生A1', '先生B1'], { realSubj: 'テスト選A / テスト選B', members: [{ subj: 'テスト選A', tea: '先生A1', room: '' }, { subj: 'テスト選B', tea: '先生B1', room: '' }] });
-    mk('__b2', 'テスト帯34', ['1-3', '1-4'], ['先生A2', '先生B2'], { realSubj: 'テスト選A / テスト選B', members: [{ subj: 'テスト選A', tea: '先生A2', room: '' }, { subj: 'テスト選B', tea: '先生B2', room: '' }] });
-    // 中の科目が1つのまとまり（保存済みのプロジェクトの形。members が無い）
-    mk('__s1', 'テスト単11', ['1-1'], ['先生C1'], { realSubj: 'テスト単' }); mk('__s2', 'テスト単12', ['1-2'], ['先生C2'], { realSubj: 'テスト単' });
-    invalidateIndex();
-    const g = kouzaModel().grades.find(x => x.grade === '1');
-    const band = g.bands.find(b => b.subjKeys.includes('テスト選A'));
-    const single = g.subjects.filter(s => s.name === 'テスト単');
-    kouzaCfg().bandMode = true; openKouza();
-    const on = { bandCells: document.querySelectorAll('#kouza-overlay td.kz-band').length, text: [...document.querySelectorAll('#kouza-overlay td.kz-band')].map(e => e.textContent.replace(/\s+/g, ' ').trim()), subjRows: [...document.querySelectorAll('#kouza-overlay td.kz-subj')].filter(e => /テスト選/.test(e.textContent)).length };
-    document.getElementById('kz-bandmode').click();
-    const off = { bandCells: document.querySelectorAll('#kouza-overlay td.kz-band').length, subjRows: [...document.querySelectorAll('#kouza-overlay td.kz-subj')].filter(e => /テスト選/.test(e.textContent)).length };
-    const wbRows = (() => { kouzaCfg().bandMode = true; const wb = buildKouzaWorkbook(); const ws = wb.Sheets[wb.SheetNames[1]]; return Object.keys(ws).filter(k => k[0] !== '!' && /テスト選A/.test(String(ws[k].v))).map(k => String(ws[k].v)); })();
-    for (const id of ['__b1', '__b2', '__s1', '__s2']) delete state.items[id]; invalidateIndex();
-    return { band: band && { subj: band.subjKeys, rows: band.rows.length }, single: single.map(s => s.rows.length + ':' + s.rows[0].filter(c => c.course).length), on, off, wbRows };
+    const cls = [...new Set(Object.values(state.items).flatMap(it => it.cls || []))].filter(c => /^1-\d+$/.test(c)).sort();
+    const mk = (id, day, mem) => { state.items[id] = { id, subj: `自由選択(${day})1`, subjKey: `自由選択(${day})1`, cls: cls.slice(), teas: mem.map(m => m.tea), rooms: [], span: 2, simul: true, realSubj: mem.map(m => m.subj).join(' / '), members: mem }; };
+    mk('__f1', '月', [{ subj: 'テスト表現', tea: '先生A1', room: '' }, { subj: '自選(月)テスト英語', tea: '先生F1', room: '' }, { subj: 'テスト器楽', tea: '先生H1', room: '' }]);
+    mk('__f2', '金', [{ subj: 'テスト音楽Ⅲ', tea: '先生H1', room: '' }, { subj: 'テストフード', tea: '先生I1', room: '' }]);
+    invalidateIndex(); kouzaCfg().bandMode = true; openKouza();
+    const page = document.querySelector('#kouza-overlay .kz-page[data-page="g1"]');
+    const days = [...page.querySelectorAll('td.kz-fday')].map(e => e.textContent.trim()); const subs = [...page.querySelectorAll('td.kz-fsubj')].map(e => e.textContent.trim());
+    const trs = [...page.querySelectorAll('tr')].filter(tr => tr.querySelector('.kz-fday, .kz-fsubj')).length;
+    const wb = buildKouzaWorkbook(); const ws = wb.Sheets[wb.SheetNames[1]]; const vals = Object.keys(ws).filter(k => k[0] !== '!').map(k => String(ws[k].v));
+    for (const id of ['__f1', '__f2']) delete state.items[id]; invalidateIndex();
+    return { n: cls.length, days, subs, trs, bandCells: page.querySelectorAll('td.kz-band').length, xl: ['自由選択', '月', '金', 'テスト英語', 'テストフード'].map(v => vals.includes(v)) };
   });
-  assert(r.band && r.band.subj.length === 2 && r.band.rows === 1, '帯ができていない: ' + JSON.stringify(r.band));
-  assert(r.single.length === 1 && r.single[0] === '1:2', '中の科目が1つのまとまりが1行になっていない: ' + JSON.stringify(r.single));
-  assert(r.on.bandCells === 2 && r.on.subjRows === 0 && /テスト選A 先生A1/.test(r.on.text[0]) && /テスト選B 先生B1/.test(r.on.text[0]), '帯の行: ' + JSON.stringify(r.on));
-  assert(r.off.bandCells === 0 && r.off.subjRows === 2, '切り替えで科目ごとの行に戻らない: ' + JSON.stringify(r.off));
-  assert(r.wbRows.length === 2 && /\n/.test(r.wbRows[0]), 'Excel の帯のマス: ' + JSON.stringify(r.wbRows));
+  assert(r.n >= 4, 'クラスが少ない（テストデータの確認）');
+  assert(r.days.join() === '月,金' && r.subs.length === 5 && r.subs.includes('テスト英語'), '曜日と科目: ' + JSON.stringify(r));
+  assert(r.trs === 4 && r.bandCells === 0, '行の数（見出し1＋科目3）: ' + JSON.stringify(r));
+  assert(r.xl.every(Boolean), 'Excel に出ていない: ' + JSON.stringify(r.xl));
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });

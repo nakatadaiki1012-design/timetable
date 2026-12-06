@@ -94,7 +94,11 @@
     rows.push([{ v: '副担任', kind: 'head' }, ...g.classes.map(c => ({ ...kouzaHrValue('fuku', c, hrGuess), kind: 'edit', f: 'fuku', key: c }))]);
     rows.push([{ v: '学年付', kind: 'head' }, { v: k.tsuki[g.grade] ?? '', cs: n, kind: 'edit', f: 'tsuki', key: g.grade }]);
     const bandMode = k.bandMode !== false && (g.bands || []).length > 0; // 選択の授業を、帯ごとに1行にまとめる
-    const bandRows = bandMode ? g.bands.map((bd, i) => ({ band: bd, name: k.bandNames[bd.key] ?? ('選択' + ('①②③④⑤⑥⑦⑧⑨'[i] || (i + 1))), rows: bd.rows })) : [];
+    // 自由選択（学年の全クラスが1つのまとまり。月・水・金など）は、行を重ねず、様式のように横に並べた小さな表にする
+    const isFree = (bd) => bd.rows.length === 1 && bd.rows[0].length === 1 && bd.rows[0][0].course && bd.rows[0][0].c0 === 0 && bd.rows[0][0].c1 === n - 1 && /自選|自由選択/.test(String(bd.rows[0][0].course.block || ''));
+    const freeBands = bandMode ? g.bands.filter(isFree) : [];
+    const useFree = freeBands.length > 0 && freeBands.length * 2 <= n;
+    const bandRows = bandMode ? g.bands.filter(bd => !(useFree && freeBands.includes(bd))).map((bd, i) => ({ band: bd, name: k.bandNames[bd.key] ?? ('選択' + ('①②③④⑤⑥⑦⑧⑨'[i] || (i + 1))), rows: bd.rows })) : [];
     const rest = g.subjects.filter(s => !(bandMode && s.inBand));
     const cats = [['必修', rest.filter(s => s.required)], ['選択', bandRows.concat(rest.filter(s => !s.required))]];
     for (const [cat, list] of cats) {
@@ -105,6 +109,23 @@
         for (const c of cells) row.push({ v: kouzaCellText(c.course, g.classes), cs: c.c1 - c.c0 + 1, kind: c.course ? (c.course.band ? 'band' : 'course') : (c.gray ? 'gray' : 'blank'), course: c.course });
         rows.push(row);
       });
+    }
+    if (useFree) {
+      // 列の割り当て: 1つの曜日に2列（科目｜先生）。列が余れば、あいだを1列ずつ空ける
+      const K = freeBands.length; const gap = K * 2 + (K - 1) <= n ? 1 : 0; const tail = n - (K * 2 + (K - 1) * gap);
+      const cols = freeBands.map(bd => { const c = bd.rows[0][0].course; const blk = String(c.block || ''); const dm = blk.match(/[（(]\s*([月火水木金土])\s*[)）]/);
+        return { label: dm ? dm[1] : blk, parts: c.parts.map(pt => ({ subj: String(pt.subj).replace(/^自選(?:[（(][月火水木金土][)）])?/, '') || pt.subj, tea: kouzaCellText(pt, g.classes) })) }; });
+      const R = 1 + Math.max(...cols.map(c => c.parts.length));
+      for (let r = 0; r < R; r++) {
+        const row = []; if (r === 0) row.push({ v: '自由選択', cs: 2, rs: R, kind: 'head' });
+        cols.forEach((c, i) => {
+          if (r === 0) row.push({ v: c.label, cs: 2, kind: 'fday' });
+          else { const pt = c.parts[r - 1]; if (pt) row.push({ v: pt.subj, kind: 'fsubj' }, { v: pt.tea, kind: 'ftea' }); else row.push({ v: '', kind: 'gray' }, { v: '', kind: 'gray' }); }
+          if (gap && i < K - 1 && r === 0) row.push({ v: '', rs: R, kind: 'blank' });
+        });
+        if (tail > 0 && r === 0) row.push({ v: '', cs: tail, rs: R, kind: 'blank' });
+        rows.push(row);
+      }
     }
     return rows;
   }
@@ -232,7 +253,7 @@
         for (const cell of row) {
           while (used[r + ',' + c]) c++;
           const cs = cell.cs || 1, rs = cell.rs || 1;
-          const s = cell.kind === 'gray' ? st({ fill: '808080' }) : cell.kind === 'cls' ? st({ sz: 14, bold: true }) : cell.kind === 'cat' ? st({ sz: 12 }) : cell.kind === 'band' ? st({ sz: 10, wrap: true }) : cell.kind === 'subj' || cell.kind === 'head' || cell.f === 'bandNames' ? st({ sz: 12, shrink: true, wrap: false }) : st({ sz: 12, shrink: (String(cell.v).length > 5 * cs), wrap: false });
+          const s = cell.kind === 'gray' ? st({ fill: '808080' }) : cell.kind === 'cls' ? st({ sz: 14, bold: true }) : cell.kind === 'cat' ? st({ sz: 12 }) : cell.kind === 'band' ? st({ sz: 10, wrap: true }) : cell.kind === 'fday' ? st({ sz: 12, bold: true }) : cell.kind === 'fsubj' || cell.kind === 'ftea' ? st({ sz: 10, shrink: true, wrap: false }) : cell.kind === 'subj' || cell.kind === 'head' || cell.f === 'bandNames' ? st({ sz: 12, shrink: true, wrap: false }) : st({ sz: 12, shrink: (String(cell.v).length > 5 * cs), wrap: false });
           const num = cell.f === 'enroll' && /^\d+$/.test(String(cell.v)) ? Number(cell.v) : cell.v;
           for (let dr = 0; dr < rs; dr++) for (let dc = 0; dc < cs; dc++) { put(ws, r + dr, c + dc, dr || dc ? '' : num, s); used[(r + dr) + ',' + (c + dc)] = 1; }
           if (cs > 1 || rs > 1) merges.push({ s: { r, c }, e: { r: r + rs - 1, c: c + cs - 1 } });
