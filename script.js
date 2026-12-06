@@ -8104,7 +8104,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   async function rebuildFromScratch(opts = {}) {
     if (_rebuildRun || improveIsRunning()) return null;
     const run = _rebuildRun = { stop: false };
-    const statusEl = document.getElementById('ai-status'); const show = (t) => { if (statusEl) statusEl.textContent = t; if (opts.onStep) opts.onStep(t); };
+    const statusEl = document.getElementById('ai-status'); let show = (t) => { if (statusEl) statusEl.textContent = t; if (opts.onStep) opts.onStep(t); };
     const minutes = opts.minutes ?? 5;
     try {
       const before = _clonePl(state.placements); const beforeScore = ruleScore(before);
@@ -8129,7 +8129,22 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         if (!(r.ok && applyBlockPlacement(r))) { for (const id of blockIds) state.placements[id] = before[id] ? { ...before[id] } : null; invalidateIndex(); show('🔁 2/7 ブロック配置ができなかったので、体育は元の位置に戻しました'); }
       }
       if (run.stop) return { stopped: true };
-      // 3. AI配置（配置数維持）
+      // 3〜5 は、在庫が残った時に何回かやり直す。前の回で入らなかったコマは、次の回では先に置く。一番良かった回を残す
+      const left = () => Object.keys(state.items).filter(id => !stock0.includes(id) && !(state.placements[id] && state.placements[id].day)).length;
+      const base = _clonePl(state.placements); const tries = Math.max(1, opts.tries ?? 3); const hard = []; let bestTry = null; let tryNo = 0;
+      const show0 = show; show = (t) => show0(tries > 1 && tryNo ? t.replace('🔁 ', `🔁 [${tryNo}回目/${tries}] `) : t);
+      for (tryNo = 1; tryNo <= tries && !run.stop; tryNo++) {
+      if (tryNo > 1) {
+        state.placements = _clonePl(base); invalidateIndex();
+        show(`🔁 3/7 前の回で入らなかった ${hard.length}コマを先に置いています…`);
+        for (const id of hard) {
+          if (run.stop) break; if (state.placements[id] && state.placements[id].day) continue;
+          const sg = (await chainSuggestions(id, { budgetMs: 600, lookahead: false, plain: true })).filter(x => !x.moves.some(m => stock0.includes(m.id)))[0]; if (!sg) continue;
+          for (const m of sg.moves) state.placements[m.id] = null;
+          for (const m of sg.moves) state.placements[m.id] = { day: m.day, period: m.period, locked: false };
+          invalidateIndex();
+        }
+      }
       show('🔁 3/7 AI配置…'); await new Promise(r => setTimeout(r, 30));
       const keepSaved = state.settings.aiKeepPlaced; state.settings.aiKeepPlaced = true;
       try { aiPlaceAll(); } catch (e) { console.warn('[rebuild] AI配置', e); } finally { state.settings.aiKeepPlaced = keepSaved; }
@@ -8142,7 +8157,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       if (run.stop) return { stopped: true };
       // 5. 残りを詰める
       // 在庫（はじめから在庫だったコマを除く）が0になるまで、進む限り何回か
-      const left = () => Object.keys(state.items).filter(id => !stock0.includes(id) && !(state.placements[id] && state.placements[id].day)).length;
       for (let round = 1, prev = Infinity; round <= (opts.fillRounds ?? 4) && left() > 0 && !run.stop; round++) {
         const n = left(); if (n >= prev) break; prev = n;
         show(`🔁 5/7 残りを詰めています…（在庫 ${n}コマ・${round}回目）`);
@@ -8163,6 +8177,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         }
         keepOut(); rerenderAll();
       }
+      if (run.stop) break;
+      { const n = left(); const sc = ruleScore();
+        if (!bestTry || n < bestTry.left || (n === bestTry.left && sc < bestTry.score)) bestTry = { left: n, score: sc, pl: _clonePl(state.placements), no: tryNo };
+        if (n === 0) break;
+        for (const id of Object.keys(state.items)) if (!stock0.includes(id) && !(state.placements[id] && state.placements[id].day) && !hard.includes(id)) hard.push(id); }
+      }
+      const triesDone = Math.min(tryNo, tries); tryNo = 0; show = show0;
+      if (bestTry) { state.placements = _clonePl(bestTry.pl); invalidateIndex(); rerenderAll(); }
       if (run.stop) return { stopped: true };
       // 6. じっくり改善
       if (minutes > 0) { show(`🔁 6/7 じっくり改善（${minutes}分）…`); await deepImproveUI(minutes); }
@@ -8188,13 +8210,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       keepOut(); rerenderAll(); broadcastState(); markDirty('rebuild');
       const afterScore = ruleScore();
       show(`🔁 一から組み直しました：ルールの点数 ${Math.round(beforeScore)} → ${Math.round(afterScore)}（前の版はスナップショット「${snapName}」）`);
-      return { before, beforeScore, afterScore, snapName };
+      return { before, beforeScore, afterScore, snapName, tries: triesDone, bestTry: bestTry ? bestTry.no : 1, left: left() };
     } finally { _rebuildRun = null; }
   }
   function openRebuildDialog() {
     showModalHTML('🔁 一から組み直す', `<div class="ps-wrap">
       <div class="ps-note">固定のコマ（ロック・改善で動かさない科目）以外をいったん在庫に戻し、ブロック配置 → AI配置 → 違反の解消 → 残りを詰める → じっくり改善 の順に組み直します。<br>今の版はスナップショットに残し、終わったら前の版と比べて、どちらを使うか選べます。はじめに在庫にあるコマ（参観など）は置きません。</div>
       <div class="bp-row"><label><input type="checkbox" id="rb-block" checked> 体育ブロックも組み直す（🏃 連続配置の設定のとおり）</label></div>
+      <div class="bp-row"><label>在庫が残った時にやり直す回数 <select id="rb-tries"><option value="1">やり直さない</option><option value="3" selected>3回まで</option><option value="5">5回まで</option><option value="8">8回まで</option></select></label> <span class="small">（全部入ったら、そこで終わり。入らなかったコマは次の回で先に置き、一番良かった回を残します）</span></div>
       <div class="bp-row"><label>じっくり改善 <select id="rb-min"><option value="1">1分</option><option value="3">3分</option><option value="5" selected>5分</option><option value="10">10分</option><option value="20">20分</option><option value="30">30分</option></select></label></div>
       <div class="ps-note" style="margin-top:4px">⏱ じっくり改善の時間の目安：仕上げ済みの版を整え直すなら5〜10分。固定のコマ以外を一から作る時は、<b>20分以上</b>がおすすめです（短いと「同じ日に2回」などが残りやすくなります）。</div>
       <div class="bp-row"><button id="rb-run" class="btn primary" type="button">組み直す</button><span id="rb-msg" class="small"></span></div>
@@ -8203,9 +8226,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       btn.onclick = async () => {
         if (rebuildIsRunning()) { rebuildStop(); btn.textContent = '止めています…'; return; }
         btn.textContent = '⏹ 止める';
-        const r = await rebuildFromScratch({ minutes: Number(document.getElementById('rb-min').value), reblock: document.getElementById('rb-block').checked, onStep: (t) => { msg.textContent = t; } });
+        const r = await rebuildFromScratch({ minutes: Number(document.getElementById('rb-min').value), tries: Number(document.getElementById('rb-tries').value), reblock: document.getElementById('rb-block').checked, onStep: (t) => { msg.textContent = t; } });
         btn.textContent = '組み直す';
         if (!r || r.stopped) { msg.textContent = '止めました（前の版はスナップショットに残っています）'; return; }
+        msg.textContent += r.left ? `　在庫に ${r.left}コマ残りました（${r.tries}回やり直して一番良かった回）` : (r.tries > 1 ? `　（${r.tries}回目で全部入りました）` : '');
         const cmp = compareVersionsHTML([{ name: '前の版', placements: r.before }, { name: '組み直した版', placements: state.placements }]);
         document.getElementById('rb-out').innerHTML = cmp.html + `<div class="bp-row"><button id="rb-keep" class="btn primary" type="button">組み直した版を使う</button><button id="rb-back" class="btn secondary" type="button">前の版に戻す</button></div>`;
         document.getElementById('rb-keep').onclick = () => { document.getElementById('rb-out').innerHTML = ''; msg.textContent = '✓ 組み直した版を使います'; };
