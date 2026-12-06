@@ -419,10 +419,32 @@
     document.body.classList.toggle('fit-all', _fitAll);
     const b = document.getElementById('btn-fit-all'); if (b) { b.classList.toggle('primary', _fitAll); b.classList.toggle('secondary', !_fitAll); b.textContent = _fitAll ? '↩ 元の表示に戻す' : '🔍 全体を見る'; }
     g.style.zoom = '';
+    renderFitStock();
     if (!_fitAll) return;
     const t = g.querySelector('table'); if (!t) return;
-    const z = Math.min(1, (w.clientWidth - 4) / t.offsetWidth, (w.clientHeight - 4) / t.offsetHeight);
+    const z = Math.min(1, (w.clientWidth - 20) / t.offsetWidth, (w.clientHeight - 20) / t.offsetHeight);
     g.style.zoom = String(Math.max(0.4, Math.floor(z * 100) / 100));
+  }
+  // 全体を見る時の在庫: 表の下に細い帯で並べる（ドラッグ・クリックで置ける。帯へドラッグすると在庫に戻る）
+  function renderFitStock() {
+    const w = document.getElementById('grid-wrapper'); if (!w) return;
+    let el = document.getElementById('fit-stock');
+    if (!_fitAll) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'fit-stock'; el.className = 'fit-stock no-print'; w.parentNode.insertBefore(el, w.nextSibling);
+      el.ondragover = (ev) => { ev.preventDefault(); el.classList.add('drop'); }; el.ondragleave = () => el.classList.remove('drop');
+      el.ondrop = (ev) => { ev.preventDefault(); el.classList.remove('drop'); const id = ev.dataTransfer.getData('text/plain') || window._currentDragId; if (id && state.placements[id] && state.placements[id].day) toStock(id); };
+    }
+    const ids = Object.keys(state.items).filter(id => !(state.placements[id] && state.placements[id].day));
+    ids.sort((a, b) => { const x = state.items[a], y = state.items[b]; return String((x.cls || [])[0] || '').localeCompare(String((y.cls || [])[0] || ''), 'ja', { numeric: true }) || String(x.subj).localeCompare(String(y.subj), 'ja'); });
+    const MAX = 80; const chip = (id) => { const it = state.items[id]; const ab = (state.subjectCfg[it.subjKey] || {}).abbr || it.subj; const cl = (it.cls || []).length > 2 ? it.cls[0] + '他' : (it.cls || []).join('・');
+      return `<span class="fs-chip${state.ui.selectedId === id ? ' sel' : ''}" draggable="true" data-id="${escapeAttr(id)}" title="${escapeAttr(`${it.subj}／${(it.cls || []).join('・')}／${(it.teas || []).join('・')}　（クリックで選んで、置きたいマスをクリック。ダブルクリックで提案）`)}"><b>${escapeHtml(ab)}</b>${escapeHtml(cl)}</span>`; };
+    el.innerHTML = `<span class="fs-label">在庫 <b>${ids.length}</b></span>` + (ids.length ? ids.slice(0, MAX).map(chip).join('') + (ids.length > MAX ? `<span class="fs-more">ほか ${ids.length - MAX}コマ</span>` : '') : '<span class="fs-more">在庫のコマはありません（ここへドラッグすると在庫に戻せます）</span>');
+    el.querySelectorAll('.fs-chip').forEach(c => { const id = c.dataset.id;
+      c.ondragstart = (ev) => { window._currentDragId = id; window._dragPending = true; ev.dataTransfer.setData('text/plain', id); try { ev.dataTransfer.setData('id', id); } catch (e) { } ev.dataTransfer.effectAllowed = 'move'; setTimeout(() => { try { highlightValidSlots(id); } catch (e) { } }, 0); };
+      c.ondragend = () => { window._dragPending = false; setTimeout(() => { if (!window._dragPending) window._currentDragId = null; }, 100); };
+      c.onclick = () => { selectId(id, 'stock'); el.querySelectorAll('.fs-chip').forEach(x => x.classList.toggle('sel', x.dataset.id === id)); };
+      c.ondblclick = () => openPropSuggestions(id);
+    });
   }
   function toggleFitAll(on) { _fitAll = on == null ? !_fitAll : !!on; applyFitAll(); }
   (function () {

@@ -1570,8 +1570,15 @@ await test('🔍 全体を見る: 表が画面に収まり、在庫などはた�
   await pg.locator('#grid .lesson[data-id]').first().click(); await pg.waitForTimeout(200);
   assert(await pg.evaluate(() => !!state.ui.selectedId || !!document.querySelector('#grid .lesson.selected, #grid .lesson.sel')), 'コマが選べない');
   await pg.evaluate(() => rerenderAll()); const b2 = await m(); assert(b2.fits, '描き直すと収まらなくなる');
+  // 在庫は、表の下の細い帯に出る。帯のコマを選んで、マスへ置ける
+  const fs1 = await pg.evaluate(() => { const el = document.getElementById('fit-stock'); const n0 = Object.keys(state.items).filter(id => !(state.placements[id] && state.placements[id].day)).length; const r = el.getBoundingClientRect(); return { chips: el.querySelectorAll('.fs-chip').length, n0, h: r.height, inView: r.bottom <= innerHeight }; });
+  assert(fs1.chips === Math.min(80, fs1.n0) && fs1.chips > 0 && fs1.h <= 70 && fs1.inView, '在庫の帯: ' + JSON.stringify(fs1));
+  await pg.locator('#fit-stock .fs-chip').first().click(); await pg.waitForTimeout(150);
+  const fs2 = await pg.evaluate(() => ({ sel: state.ui.selectedId, chip: document.querySelector('#fit-stock .fs-chip').dataset.id, fits: (() => { const w = document.getElementById('grid-wrapper').getBoundingClientRect(); const t = document.querySelector('#grid table').getBoundingClientRect(); return t.bottom <= w.bottom + 1; })() }));
+  assert(fs2.sel === fs2.chip && fs2.fits, '帯のコマが選べない／表が収まらない: ' + JSON.stringify(fs2));
   await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
-  const c = await m(); assert(!c.on && c.stock, 'Esc で戻らない: ' + JSON.stringify(c));
+  if (await pg.evaluate(() => document.body.classList.contains('fit-all'))) { await pg.keyboard.press('Escape'); await pg.waitForTimeout(200); }
+  const c = await m(); assert(!c.on && c.stock && !(await pg.evaluate(() => document.getElementById('fit-stock'))), 'Esc で戻らない: ' + JSON.stringify(c));
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });
