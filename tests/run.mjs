@@ -1608,6 +1608,35 @@ await test('提案の画面: 動く先生が多い時は、1人ぶんの表を�
   await pg.close2();
 });
 
+await test('持ち時間調査: 教科ごとの Excel を書き出し、担当者名を書いた Excel を取り込むと担当が変わる', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const ents = mochiEntries(); const depts = [...new Set(ents.map(e => e.dept))];
+    const wbAll = buildMochiWorkbook(); const dept = depts[0];
+    const wb1 = XLSX.read(XLSX.write(buildMochiWorkbook({ dept, fill: true, deadline: '＊テストの締切' }), { type: 'array', bookType: 'xlsx' }), { type: 'array' });
+    const cells = parseMochiWorkbook(wb1); const mine = ents.filter(e => e.dept === dept);
+    const same = mochiImportPlan(cells);
+    // 1枠だけ、ほかの先生の名前に書きかえる（先生が1人の、まとまりの外の授業）
+    const tgt = mine.find(e => !e.block && mine.filter(x => x.key === e.key).length === 1 && e.tea);
+    const other = Object.keys(state.teacherCfg).find(t => t !== tgt.tea);
+    const ws = wb1.Sheets[wb1.SheetNames[0]]; let hitAddr = null;
+    for (const a of Object.keys(ws)) { if (a[0] === '!') continue; const d = XLSX.utils.decode_cell(a); const up = (n) => (ws[XLSX.utils.encode_cell({ r: d.r - n, c: d.c })] || {}).v;
+      if ((ws[XLSX.utils.encode_cell({ r: d.r, c: 0 })] || {}).v === '担当者名' && d.c > 0 && up(3) === tgt.subj && up(1) === tgt.label) { ws[a] = { t: 's', v: '○' + other }; hitAddr = a; } }
+    const plan = mochiImportPlan(parseMochiWorkbook(wb1)); const res = applyKouzaImport(plan);
+    const after = mochiEntries().find(e => e.subj === tgt.subj && e.base === tgt.base);
+    return { nDept: depts.length, sheetsAll: wbAll.SheetNames.length, sheets1: wb1.SheetNames, cells: cells.length, mine: mine.length, same: [same.changes.length, same.manual.length, same.unmatched.length, same.same],
+      hitAddr, changes: plan.changes.map(c => c.to), res, after: after && after.tea, other, sumF: Object.values(wb1.Sheets[wb1.SheetNames[0]]).some(c => c && c.f && /^SUM/.test(c.f)), dead: Object.values(wb1.Sheets[wb1.SheetNames[0]]).some(c => c && c.v === '＊テストの締切') };
+  });
+  assert(r.nDept >= 3 && r.sheetsAll === r.nDept, '全教科の冊: 教科ごとのシートになっていない ' + JSON.stringify([r.nDept, r.sheetsAll]));
+  assert(r.sheets1.length === 3 && r.sheets1[1] === '教科要望書' && r.sheets1[2] === '個人要望書', '教科1つの冊: 要望書が付いていない ' + r.sheets1);
+  assert(r.cells === r.mine && r.cells > 0, `読み取れた枠の数が違う ${r.cells} / ${r.mine}`);
+  assert(r.same[0] === 0 && r.same[2] === 0 && r.same[3] > 0, '書き出したままを取り込むと、変わる所が出る: ' + JSON.stringify(r.same));
+  assert(r.hitAddr && r.changes.length === 1 && r.res.teachers === 1 && r.after === r.other, '担当が変わらない: ' + JSON.stringify(r));
+  assert(r.sumF && r.dead, '合計の式／締切の文が無い');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

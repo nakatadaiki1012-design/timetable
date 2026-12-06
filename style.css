@@ -7707,3 +7707,6 @@ body.fit-all #grid-wrapper { overflow: auto; }
 #sug-popup-box .idea-sug-grids.kind-cls.smg-d1 .smg-table .smg-c, #sug-popup-box .idea-sug-grids.kind-cls.smg-d1 .smg-table .smg-fd { height: 28px; font-size: 10.5px; }
 #sug-popup-box .idea-sug-grids.kind-cls.smg-d2 { grid-template-columns: repeat(auto-fit, minmax(180px, 270px)); }
 #sug-popup-box .idea-sug-grids.kind-cls.smg-d2 .smg-table .smg-c, #sug-popup-box .idea-sug-grids.kind-cls.smg-d2 .smg-table .smg-fd { height: 19px; font-size: 9px; white-space: nowrap; }
+
+/* 担当者一覧を開いている時も、小さな窓（持ち時間調査など）が上に出るように */
+body.kouza-open #modal.show { z-index: 9600; }
