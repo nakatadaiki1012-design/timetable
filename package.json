@@ -6,13 +6,9 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "test": "node tools/build.mjs --check && node tests/run.mjs",
-    "bench:suggest": "node tests/bench-suggest.mjs",
-    "test:cloud": "firebase emulators:exec --only database,auth --project timetable-69cee \"node tests/cloud-rules.test.mjs\""
+    "bench:suggest": "node tests/bench-suggest.mjs"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^3.0.4",
-    "firebase": "10.14.1",
-    "firebase-tools": "^13.35.1",
     "playwright-core": "^1.56.0"
   }
 }
