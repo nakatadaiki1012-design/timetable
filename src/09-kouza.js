@@ -18,9 +18,15 @@
     const cmap = new Map(); let ord = 0;
     for (const id in IT) {
       const it = IT[id]; if (isMeetingItem(it)) continue; const cls = (it.cls || []).filter(_kzIsClass); if (!cls.length) continue;
-      const key = it.subjKey + '|' + (it.cls || []).join(',') + '|' + (it.teas || []).join(',');
-      let c = cmap.get(key); if (!c) { c = { key, subj: it.subj, subjKey: it.subjKey, cls, teas: (it.teas || []).slice(), rooms: (it.rooms || []).slice(), ids: [], srcIds: [], ord: ord++ }; cmap.set(key, c); }
-      c.ids.push(id); if (it.srcId && !c.srcIds.includes(it.srcId)) c.srcIds.push(it.srcId);
+      // 同時展開のまとまり（選択・体育など）は、中の科目ごとに分ける（イデアのファイルから読んだ「科目・先生・教室」の組を使う）
+      const parts = Array.isArray(it.members) && it.members.length
+        ? [...new Set(it.members.map(mm => mm.subj))].map(sj => { const ms = it.members.filter(mm => mm.subj === sj); return { subj: sj, subjKey: sj, teas: [...new Set(ms.map(mm => mm.tea))], rooms: [...new Set(ms.map(mm => mm.room).filter(Boolean))], block: it.subj }; })
+        : [{ subj: it.subj, subjKey: it.subjKey, teas: (it.teas || []).slice(), rooms: (it.rooms || []).slice(), block: null }];
+      for (const pt of parts) {
+        const key = pt.subjKey + '|' + (it.cls || []).join(',') + '|' + pt.teas.join(',') + (pt.block ? '|' + pt.block : '');
+        let c = cmap.get(key); if (!c) { c = { key, subj: pt.subj, subjKey: pt.subjKey, cls, teas: pt.teas, rooms: pt.rooms, block: pt.block, ids: [], srcIds: [], ord: ord++ }; cmap.set(key, c); }
+        c.ids.push(id); if (it.srcId && !c.srcIds.includes(it.srcId)) c.srcIds.push(it.srcId);
+      }
     }
     const courses = [...cmap.values()];
     const deptRank = (subjKey) => { const d0 = (state.subjectCfg[subjKey] || {}).dept || ''; const d = canonicalDept(d0); const i = TEACHER_DEPT_ORDER.indexOf(d === '社会' ? '地歴' : d); return i >= 0 ? i : (d0 ? 100 : 200); };
@@ -49,7 +55,7 @@
     if (!course) return '';
     const tea = course.teas.map(_kzTea).join('・');
     const room = (course.rooms || []).find(r => r && !_kzIsClass(r)) || ((course.cls.length > 1 && course.rooms[0]) || '');
-    return tea + (room && course.cls.length > 1 ? `(${room})` : '');
+    return tea + (room && course.cls.length > 1 && !/グラウンド|体育館/.test(room) ? `(${room})` : '');
   }
   // 学年ごとの表を、行の並び（Excel と HTML で共通）にする。cell = { v, cs, rs, kind, ... }
   function kouzaGradeRows(g) {
@@ -79,7 +85,7 @@
     const table = (rows, n) => `<table class="kz-table" style="--kz-n:${n}"><tbody>${rows.map(r => `<tr>${r.map(c => {
       const attrs = `${c.cs > 1 ? ` colspan="${c.cs}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}`;
       if (c.kind === 'edit') return `<td class="kz-edit"${attrs} contenteditable="true" data-f="${c.f}" data-key="${escapeAttr(c.key)}" title="ここに直接入力できます">${esc(String(c.v))}</td>`;
-      if (c.kind === 'course') return `<td class="kz-course"${attrs} data-ck="${escapeAttr(c.course.key)}" title="${escapeAttr(`${c.course.subj}（${c.course.cls.join(',')}）週${c.course.ids.length}コマ\n押すと担当の先生を変えられます`)}">${esc(c.v)}</td>`;
+      if (c.kind === 'course') return `<td class="kz-course${String(c.v).length > 6 * (c.cs || 1) ? ' kz-long' : ''}"${attrs} data-ck="${escapeAttr(c.course.key)}" title="${escapeAttr(`${c.course.subj}（${c.course.cls.join(',')}）週${c.course.ids.length}コマ` + (c.course.block ? `\n同時展開のまとまり：${c.course.block}` : '\n押すと担当の先生を変えられます'))}">${esc(c.v)}</td>`;
       return `<td class="kz-${c.kind}"${attrs}>${esc(String(c.v))}</td>`;
     }).join('')}</tr>`).join('')}</tbody></table>`;
     const tanfuku = m.grades.map(g => table([
@@ -100,16 +106,20 @@
       <label>版の表記 <input id="kz-version" type="text" value="${escapeAttr(k.version || '')}" placeholder="例: ②20260403版" style="width:11em"></label>
       <span class="kz-hint">先生の名前のマスを押すと担当を変えられます。在籍・担任・副担任・学年付は直接入力できます。</span>
       <span style="flex:1"></span>
+      <button id="kz-import" class="btn secondary" type="button" title="同じ様式の Excel から、担当の先生・担任・在籍などを読み取ります。変わる所を確かめてから取り込みます">📥 Excel から取り込む</button><input id="kz-import-file" type="file" accept=".xlsx,.xls" style="display:none">
       <button id="kz-xlsx" class="btn primary" type="button">📊 Excel に書き出す</button>
       <button id="kz-print" class="btn secondary" type="button">🖨 印刷</button>
       <button id="kz-close" class="btn secondary" type="button">閉じる</button></div>
       <datalist id="kz-tea-list">${teachers.map(t => `<option value="${escapeAttr(_kzTea(t))}">`).join('')}</datalist>
+      <div id="kz-import-box" class="kz-import-box" style="display:none"></div>
       <div class="kz-body" id="kz-body">${kouzaHTML()}</div>`;
     ov.style.display = 'block'; document.body.classList.add('kouza-open');
     const redraw = () => { const b = document.getElementById('kz-body'); const y = b.scrollTop; b.innerHTML = kouzaHTML(); b.scrollTop = y; };
     ov.querySelector('#kz-close').onclick = () => { ov.style.display = 'none'; document.body.classList.remove('kouza-open'); };
     ov.querySelector('#kz-print').onclick = () => window.print();
     ov.querySelector('#kz-xlsx').onclick = () => exportKouzaExcel();
+    ov.querySelector('#kz-import').onclick = () => ov.querySelector('#kz-import-file').click();
+    ov.querySelector('#kz-import-file').onchange = async (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) await kouzaImportFile(f, redraw); };
     ov.querySelector('#kz-year').onchange = (e) => { kouzaCfg().year = e.target.value.trim(); markDirty('kouza'); redraw(); };
     ov.querySelector('#kz-version').onchange = (e) => { kouzaCfg().version = e.target.value.trim(); markDirty('kouza'); redraw(); };
     const body = ov.querySelector('#kz-body');
@@ -118,6 +128,7 @@
     body.addEventListener('click', (ev) => {
       const td = ev.target.closest && ev.target.closest('td.kz-course'); if (!td || td.querySelector('input')) return;
       const course = kouzaModel().grades.flatMap(g => g.subjects.flatMap(s => s.rows.flatMap(r => r.map(c => c.course)))).find(c => c && c.key === td.dataset.ck); if (!course) return;
+      if (course.block) { flash(`「${course.subj}」は同時展開のまとまり（${course.block}）の中の授業です。担当は「1 データ登録」か、時間割のコマの「担当替え」で変えてください`); return; }
       const old = course.teas.map(_kzTea).join('・');
       td.innerHTML = `<input class="kz-input" type="text" list="kz-tea-list" value="${escapeAttr(old)}" title="複数の時は「・」で区切る。Enter で決定、Esc でやめる">`;
       const inp = td.querySelector('input'); inp.focus(); inp.select(); let done = false;
@@ -129,7 +140,12 @@
   // 入力した名前（略称でもよい）を、登録してある先生の名前に直す
   function kouzaResolveTeachers(text) {
     const names = String(text || '').split(/[・、,，\/／\s]+/).map(x => x.trim()).filter(Boolean); const all = Object.keys(state.teacherCfg || {});
-    return names.map(n => all.find(t => t === n) || all.find(t => _kzTea(t) === n) || all.find(t => _normName(t) === _normName(n) || _normName(_kzTea(t)) === _normName(n)) || n);
+    return names.map(n => {
+      const hit = all.find(t => t === n) || all.find(t => _kzTea(t) === n) || all.find(t => _normName(t) === _normName(n) || _normName(_kzTea(t)) === _normName(n)); if (hit) return hit;
+      // 「山田」と「山田太」のように、片方がもう片方の頭の部分で、当てはまる先生が1人だけの時はその先生とみる
+      const nn = _normName(n); const cand = all.filter(t => { const a1 = _normName(t), a2 = _normName(_kzTea(t)); return a1.startsWith(nn) || a2.startsWith(nn) || nn.startsWith(a2); });
+      return cand.length === 1 ? cand[0] : n;
+    });
   }
   function kouzaSetTeachers(course, text) {
     const teas = kouzaResolveTeachers(text); if (!teas.length) return { ok: false, msg: '先生の名前が空です' };
@@ -190,4 +206,125 @@
     if (typeof XLSX === 'undefined') { flash('Excel の部品が読み込めていません'); return; }
     XLSX.writeFile(buildKouzaWorkbook(), `講座担当者一覧_${new Date().toISOString().slice(0, 10)}.xlsx`);
     flash('担当者一覧を Excel に書き出しました');
+  }
+
+  /* ── 取り込み: 学校の様式の Excel（学年ごとのシート）から、担当の先生・担任などを読み取る
+        1. parseKouzaWorkbook … シートを「クラスの列」「授業の行」に読み解く（つないだマスは広げる）
+        2. kouzaImportPlan    … 今のデータと比べて、変わる所の一覧を作る（まだ何も変えない）
+        3. applyKouzaImport   … 一覧のとおりに変える（担当の変更は「元に戻す」で1件ずつ戻せる） */
+  const _kzNorm = (s) => String(s == null ? '' : s).normalize('NFKC').replace(/[\s　]/g, '');
+  const _kzClsOf = (v) => { const m = _kzNorm(v).match(/^([1-9])[-−‐―ーｰ－]([0-9]{1,2})$/); return m ? m[1] + '-' + m[2] : null; };
+  function parseKouzaWorkbook(wb) {
+    const out = { grades: {} };
+    for (const name of wb.SheetNames) {
+      const ws = wb.Sheets[name]; if (!ws || !ws['!ref']) continue;
+      const R = XLSX.utils.decode_range(ws['!ref']); const val = (r, c) => { const x = ws[XLSX.utils.encode_cell({ r, c })]; return x && x.v != null ? String(x.v).trim() : ''; };
+      // つないだマスは、左上の値を全部のマスに広げる
+      const grid = []; for (let r = R.s.r; r <= R.e.r; r++) { const row = []; for (let c = R.s.c; c <= R.e.c; c++) row.push(val(r, c)); grid.push(row); }
+      const span = {}; // "r,c" → つないだマスの左上
+      for (const m of (ws['!merges'] || [])) { const v = val(m.s.r, m.s.c); for (let r = m.s.r; r <= m.e.r; r++) for (let c = m.s.c; c <= m.e.c; c++) { if (grid[r - R.s.r]) grid[r - R.s.r][c - R.s.c] = v; span[(r - R.s.r) + ',' + (c - R.s.c)] = (m.s.r - R.s.r) + ',' + (m.s.c - R.s.c); } }
+      // クラスの行を探す（「１－１」などが3つ以上並ぶ行）。担副一覧のように何回も出るシートは、学年ごとに読む
+      for (let hr = 0; hr < grid.length; hr++) {
+        const cols = {}; grid[hr].forEach((v, c) => { const k = _kzClsOf(v); if (k && !(k in cols)) cols[k] = c; });
+        const classes = Object.keys(cols); if (classes.length < 2) continue;
+        const g = classes[0].split('-')[0]; const G = (out.grades[g] ||= { classes: [], enroll: {}, tannin: {}, fuku: {}, tsuki: '', rows: [], sheet: name });
+        for (const c of classes) if (!G.classes.includes(c)) G.classes.push(c);
+        const firstCol = Math.min(...Object.values(cols)); let lastSubj = '', lastKey = '';
+        for (let r = hr + 1; r < grid.length; r++) {
+          if (grid[r].some(v => _kzClsOf(v))) break; // 次の学年の表
+          // 行の見出し = クラスの列より左で、いちばん右にある文字
+          let label = ''; for (let c = firstCol - 1; c >= 0; c--) if (grid[r][c]) { label = grid[r][c]; break; }
+          const lab = _kzNorm(label); const cells = {}; for (const c of classes) cells[c] = grid[r][cols[c]] || '';
+          if (!lab && !Object.values(cells).some(Boolean)) continue;
+          if (lab === '在籍') { for (const c of classes) if (cells[c]) G.enroll[c] = cells[c]; continue; }
+          if (lab === '担任') { for (const c of classes) if (cells[c]) G.tannin[c] = cells[c]; continue; }
+          if (lab === '副担任') { for (const c of classes) if (cells[c]) G.fuku[c] = cells[c]; continue; }
+          if (lab === '学年付') { G.tsuki = Object.values(cells).find(Boolean) || G.tsuki; continue; }
+          if (name === wb.SheetNames.find(n => /担副/.test(n))) continue; // 担副一覧のシートに授業の行は無い
+          // 同じ授業の2段目は、見出しが上の行とつながっている（同じ文字が広がる）
+          const subj = label || lastSubj; if (!subj) continue;
+          const key = _kzNorm(subj); const ri = key === lastKey ? G.rows.filter(x => _kzNorm(x.subj) === key).length : 0;
+          G.rows.push({ subj, ri, cells, merged: Object.fromEntries(classes.map(c => [c, span[r + ',' + cols[c]] || null])) }); lastSubj = subj; lastKey = key;
+        }
+      }
+    }
+    return out;
+  }
+  // マスの文字から先生の名前を取り出す: 「先生A(2-3)25」→ 先生A、「先生A・先生B」→ 先生A・先生B、「(2-6)39☆」「※」→ なし
+  function kouzaCellTeachers(text) {
+    const t = _kzNorm(text).replace(/[☆★※＊*]/g, ''); const head = t.split(/[（(]/)[0];
+    return head.split(/[・、,\/／]/).map(x => x.trim()).filter(x => x && !/^\d+$/.test(x));
+  }
+  function _kzSubjMatch(a, b) {
+    const n = (s) => _kzNorm(s).replace(/^[1-3]年/, '').replace(/[()（）・]/g, '').replace(/^芸術音$/, '音楽').replace(/^芸術美$/, '美術').replace(/ｺﾐｭﾆｹｰｼｮﾝ|コミュニケーション|ｺﾐｭﾆｹ|コミュニケ/g, 'コミュ').replace(/の時間$/, '');
+    const x = n(a), y = n(b); if (x === y) return true; const [sh, lo] = x.length <= y.length ? [x, y] : [y, x]; return sh.length >= 2 && lo.startsWith(sh) && !/I$/.test(sh) && /^I{1,3}$/.test(lo.slice(sh.length)); // 「音楽」と「音楽Ⅰ」は同じとみる（「化学」と「化学基礎」、「数学Ⅰ」と「数学Ⅱ」は別）
+  }
+  function kouzaImportPlan(parsed) {
+    const m = kouzaModel(); const k = kouzaCfg(); const plan = { cfg: [], changes: [], manual: [], unmatched: [], unknown: [], same: 0 };
+    const tname = (t) => _kzTea(t);
+    for (const g in parsed.grades) {
+      const G = parsed.grades[g]; const mg = m.grades.find(x => x.grade === g);
+      for (const [f, obj] of [['enroll', G.enroll], ['tannin', G.tannin], ['fuku', G.fuku]]) for (const c in obj) if (String(k[f][c] ?? '') !== String(obj[c])) plan.cfg.push({ f, key: c, from: k[f][c] ?? '', to: obj[c] });
+      if (G.tsuki && String(k.tsuki[g] ?? '') !== G.tsuki) plan.cfg.push({ f: 'tsuki', key: g, from: k.tsuki[g] ?? '', to: G.tsuki });
+      if (!mg) { plan.unmatched.push(`${g}学年：駒入盤にこの学年のクラスがありません`); continue; }
+      // 授業ごと・クラスごとに比べる。様式では2人の先生を2段に分けて書くことがあるので、まず全部の段を合わせた名前で比べる
+      const doneCourse = new Set(); const bySubj = new Map(); let freeNote = false;
+      for (const row of G.rows) {
+        if (/^自由選択$/.test(_kzNorm(row.subj))) { if (!freeNote) { freeNote = true; plan.unmatched.push(`${g}学年「自由選択」の欄：曜日ごとの一覧の形なので、取り込みません`); } continue; }
+        const subj = mg.subjects.find(s => _kzSubjMatch(s.name, row.subj));
+        if (!subj) { if (Object.values(row.cells).some(x => kouzaCellTeachers(x).length)) plan.unmatched.push(`${g}学年「${_kzNorm(row.subj)}」：駒入盤に同じ名前の授業がありません`); continue; }
+        if (!bySubj.has(subj)) bySubj.set(subj, []); bySubj.get(subj).push(row);
+      }
+      const sameSet = (a, b) => a.length === b.length && a.every(t => b.includes(t));
+      for (const [subj, rows] of bySubj) for (const c of G.classes) {
+        const perRow = rows.map(r => kouzaResolveTeachers(kouzaCellTeachers(r.cells[c]).join('・'))); const union = [...new Set(perRow.flat())]; if (!union.length) continue;
+        const ci = mg.classes.indexOf(c); const courses = []; for (const mrow of subj.rows) { const cell = mrow.find(x => ci >= x.c0 && ci <= x.c1); if (cell && cell.course && !courses.includes(cell.course)) courses.push(cell.course); }
+        if (!courses.length) { plan.unmatched.push(`${g}学年「${subj.name}」${c}：駒入盤にこのクラスの授業がありません（${union.map(tname).join('・')}）`); continue; }
+        for (const t of union) if (!state.teacherCfg[t] && !plan.unknown.includes(t)) plan.unknown.push(t);
+        courses.forEach((course, k2) => {
+          if (doneCourse.has(course.key)) return; doneCourse.add(course.key);
+          const cur = course.teas.filter(t => !/^ALT$/i.test(_kzTea(t))); // ALT は様式に書かないので比べない
+          const want = sameSet(cur, union) ? union : (rows.length === courses.length && perRow[k2].length ? perRow[k2] : union);
+          if (sameSet(cur, want)) { plan.same++; return; }
+          const teas = want.concat(course.teas.filter(t => /^ALT$/i.test(_kzTea(t))));
+          const item = { subj: course.subj, cls: course.cls.join(','), from: course.teas.map(tname).join('・'), to: teas.map(tname).join('・'), key: course.key, teas };
+          if (course.block) plan.manual.push({ ...item, block: course.block }); else plan.changes.push(item);
+        });
+      }
+    }
+    return plan;
+  }
+  function applyKouzaImport(plan) {
+    const k = kouzaCfg(); let n = 0;
+    for (const c of plan.cfg) { k[c.f][c.key] = c.to; n++; }
+    let done = 0;
+    for (const ch of plan.changes) {
+      const course = kouzaModel().grades.flatMap(g => g.subjects.flatMap(s => s.rows.flatMap(r => r.map(x => x.course)))).find(c => c && c.key === ch.key); if (!course) continue;
+      const r = kouzaSetTeachers(course, ch.teas.join('・')); if (r.ok) done++;
+    }
+    markDirty('kouzaImport');
+    return { cfg: n, teachers: done };
+  }
+  function kouzaPlanHTML(plan) {
+    const esc = escapeHtml; const F = { enroll: '在籍', tannin: '担任', fuku: '副担任', tsuki: '学年付' };
+    const sec = (title, list, cls = '') => list.length ? `<div class="kz-plan-sec ${cls}"><b>${title}（${list.length}）</b><div class="kz-plan-list">${list.join('')}</div></div>` : '';
+    return `<div class="kz-plan"><div class="kz-plan-sum">変わらない授業 ${plan.same}　／　担当が変わる授業 <b>${plan.changes.length}</b>　／　担任・在籍など <b>${plan.cfg.length}</b></div>`
+      + sec('担当の先生が変わる授業', plan.changes.map(c => `<div>${esc(c.subj)}（${esc(c.cls)}）：${esc(c.from || '（なし）')} → <b>${esc(c.to)}</b></div>`))
+      + sec('担任・副担任・在籍・学年付', plan.cfg.map(c => `<div>${F[c.f]} ${esc(c.key)}${c.f === 'tsuki' ? '学年' : ''}：${esc(String(c.from) || '（空）')} → <b>${esc(String(c.to))}</b></div>`))
+      + sec('駒入盤に登録のない名前（このまま取り込むと、新しい先生として入ります）', plan.unknown.map(t => `<div>${esc(t)}</div>`), 'warn')
+      + sec('ここでは変えられない授業（同時展開のまとまりの中。手で直してください）', plan.manual.map(c => `<div>${esc(c.subj)}（${esc(c.cls)}・${esc(c.block)}）：${esc(c.from)} → ${esc(c.to)}</div>`), 'warn')
+      + sec('読み取れなかった所', plan.unmatched.map(t => `<div>${esc(t)}</div>`), 'warn')
+      + `</div>`;
+  }
+  async function kouzaImportFile(file, redraw) {
+    const buf = await file.arrayBuffer(); let wb;
+    try { wb = XLSX.read(buf, { type: 'array' }); } catch (e) { flash('この Excel は開けませんでした（保護されたファイルは読めません）: ' + (e && e.message || e)); return; }
+    const plan = kouzaImportPlan(parseKouzaWorkbook(wb));
+    const box = document.getElementById('kz-import-box'); if (!box) return;
+    const nothing = !plan.changes.length && !plan.cfg.length;
+    box.innerHTML = `<div class="kz-import-panel"><div class="kz-import-head">📥 取り込みの確認：${escapeHtml(file.name)}</div>${kouzaPlanHTML(plan)}
+      <div class="kz-import-btns">${nothing ? '<span>変える所はありません。</span>' : '<button id="kz-imp-ok" class="btn primary" type="button">この内容で取り込む</button>'}<button id="kz-imp-no" class="btn secondary" type="button">${nothing ? '閉じる' : 'やめる'}</button></div></div>`;
+    box.style.display = 'block';
+    box.querySelector('#kz-imp-no').onclick = () => { box.style.display = 'none'; box.innerHTML = ''; };
+    const ok = box.querySelector('#kz-imp-ok'); if (ok) ok.onclick = () => { const r = applyKouzaImport(plan); box.style.display = 'none'; box.innerHTML = ''; redraw(); flash(`取り込みました：担当 ${r.teachers}件、担任・在籍など ${r.cfg}件。担当の変更は「元に戻す」で1件ずつ戻せます`); };
   }
