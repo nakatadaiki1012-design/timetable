@@ -1627,12 +1627,36 @@ await test('持ち時間調査: 教科ごとの Excel を書き出し、担当�
     return { nDept: depts.length, sheetsAll: wbAll.SheetNames.length, sheets1: wb1.SheetNames, cells: cells.length, mine: mine.length, same: [same.changes.length, same.manual.length, same.unmatched.length, same.same],
       hitAddr, changes: plan.changes.map(c => c.to), res, after: after && after.tea, other, sumF: Object.values(wb1.Sheets[wb1.SheetNames[0]]).some(c => c && c.f && /^SUM/.test(c.f)), dead: Object.values(wb1.Sheets[wb1.SheetNames[0]]).some(c => c && c.v === '＊テストの締切') };
   });
-  assert(r.nDept >= 3 && r.sheetsAll === r.nDept, '全教科の冊: 教科ごとのシートになっていない ' + JSON.stringify([r.nDept, r.sheetsAll]));
-  assert(r.sheets1.length === 3 && r.sheets1[1] === '教科要望書' && r.sheets1[2] === '個人要望書', '教科1つの冊: 要望書が付いていない ' + r.sheets1);
+  assert(r.nDept >= 3 && r.sheetsAll === r.nDept * 3, '全教科の冊: 教科ごとに3枚（持ち時間・個人要望・教科要望）になっていない ' + JSON.stringify([r.nDept, r.sheetsAll]));
+  assert(r.sheets1.length === 3 && r.sheets1[1] === '個人要望' && r.sheets1[2] === '教科要望', '教科1つの冊: 要望の2枚が付いていない ' + r.sheets1);
   assert(r.cells === r.mine && r.cells > 0, `読み取れた枠の数が違う ${r.cells} / ${r.mine}`);
   assert(r.same[0] === 0 && r.same[2] === 0 && r.same[3] > 0, '書き出したままを取り込むと、変わる所が出る: ' + JSON.stringify(r.same));
   assert(r.hitAddr && r.changes.length === 1 && r.res.teachers === 1 && r.after === r.other, '担当が変わらない: ' + JSON.stringify(r));
   assert(r.sumF && r.dead, '合計の式／締切の文が無い');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
+await test('持ち時間調査の要望: 個人要望の × は先生の「入れられない時間」に入り、△ と教科要望は一覧に残る。持ち時間は名簿ごとに自動で合計する式が入る', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const ents = mochiEntries(); const dept = ents[0].dept;
+    const wb = XLSX.read(XLSX.write(buildMochiWorkbook({ dept }), { type: 'array', bookType: 'xlsx' }), { type: 'array' });
+    const s0 = wb.Sheets[wb.SheetNames[0]]; const sumif = Object.values(s0).filter(c => c && c.f && /SUMIF/.test(c.f)).length; const rest = Object.values(s0).some(c => c && typeof c.v === 'string' && /^未集計/.test(c.v));
+    const ws = wb.Sheets['個人要望']; const find = (sheet, txt) => Object.keys(sheet).filter(a => a[0] !== '!' && sheet[a].v === txt).map(a => XLSX.utils.decode_cell(a));
+    const blk = find(ws, '氏名')[0]; const A = (r2, c2) => XLSX.utils.encode_cell({ r: r2, c: c2 }); const teaShown = ws[A(blk.r, blk.c + 1)].v;
+    const tea = Object.keys(state.teacherCfg).find(t => ((state.teacherCfg[t].abbr) || t) === teaShown || t === teaShown);
+    const before = JSON.stringify((state.teacherCfg[tea] || {}).unavailable || {});
+    ws[A(blk.r + 3, blk.c + 1)] = { t: 's', v: '×' }; ws[A(blk.r + 4, blk.c + 1)] = { t: 's', v: '×' }; ws[A(blk.r + 3, blk.c + 3)] = { t: 's', v: '△' }; ws[A(blk.r + 1, blk.c + 1)] = { t: 's', v: '1' };
+    const wq = wb.Sheets['教科要望']; const h = find(wq, '要望の種類')[0]; wq[A(h.r + 1, h.c - 1)] = { t: 's', v: '○' }; wq[A(h.r + 1, h.c + 1)] = { t: 's', v: 'テスト科目 1-1' }; wq[A(h.r + 1, h.c + 2)] = { t: 's', v: '火・木' };
+    const parsed = parseMochiRequests(wb); const rp = mochiRequestPlan(parsed); const res = applyMochiRequests(rp); const day = 'Mon';
+    return { sumif, rest, tea, wishN: parsed.wish.length, reqN: parsed.req.length, res, un: (state.teacherCfg[tea].unavailable || {})[day], before, stored: state.settings.mochi.wish[tea], req: state.settings.mochi.req[dept] };
+  });
+  assert(r.sumif >= 1 && r.rest, '先生ごとの自動合計の式／未集計の行が無い: ' + JSON.stringify([r.sumif, r.rest]));
+  assert(r.tea && r.wishN === 1 && r.reqN === 1, '要望が読み取れない: ' + JSON.stringify(r));
+  assert(r.un && r.un.includes(1) && r.un.includes(2) && r.res.wish === 1, '× が入れられない時間に入っていない: ' + JSON.stringify(r));
+  assert(r.stored && r.stored.reason === '通院' && Object.keys(r.stored.t).length === 1, '△・理由が残っていない: ' + JSON.stringify(r.stored));
+  assert(r.req && r.req.length === 1 && r.req[0].target === 'テスト科目 1-1', '教科要望が残っていない');
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });
