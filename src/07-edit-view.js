@@ -490,15 +490,17 @@
       html += `<tr data-row="${escapeAttr(key)}"><th draggable="true" data-rowkey="${escapeAttr(key)}" title="${escapeAttr(title)}">${escapeHtml(label)}</th>`;
       for (const d of adays) {
         for (let p = 1; p <= maxPeriod(d); p++) {
-          let forbid = false;
+          let forbid = false, wish = null;
           if (mode === 'teacher') {
             forbid = isUnavailableForTeacher(key, d, p);
+            // 持ち時間調査の個人要望で △（できれば避けたい）が付いた時間
+            if (!forbid) { const w = ((state.settings.mochi || {}).wish || {})[key]; if (w && w.t && (w.t[d] || []).includes(p)) wish = w; }
           }
           // クラスモード・教室モードでは教員不定のため、セル自体の禁則表示は行わない
           // (ドラッグ中のハイライト◎/×バッジで個別に判定される)
           const isDaySep = (d !== lastDay) && (p === maxPeriod(d));
-          const cls = [forbid ? 'forbidden' : '', isDaySep ? 'day-sep' : '', LUNCH_AFTER && p === LUNCH_AFTER + 1 ? 'lunch-next' : ''].filter(Boolean).join(' '); // lunch-next: 昼休みのすぐ後（区切り線を出す）
-          html += `<td data-day="${d}" data-p="${p}" class="${cls}"></td>`;
+          const cls = [forbid ? 'forbidden' : '', wish ? 'wish-avoid' : '', isDaySep ? 'day-sep' : '', LUNCH_AFTER && p === LUNCH_AFTER + 1 ? 'lunch-next' : ''].filter(Boolean).join(' '); // lunch-next: 昼休みのすぐ後（区切り線を出す）
+          html += `<td data-day="${d}" data-p="${p}" class="${cls}"${wish ? ` title="${escapeAttr('△ できれば避けたい時間' + (wish.reason ? '（' + wish.reason + '）' : '') + (wish.memo ? ' ' + wish.memo : ''))}"` : ''}></td>`;
         }
       }
       html += `</tr>`;

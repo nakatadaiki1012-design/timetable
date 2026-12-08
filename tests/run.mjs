@@ -1661,6 +1661,22 @@ await test('持ち時間調査の要望: 個人要望の × は先生の「入�
   await pg.close2();
 });
 
+await test('個人要望の △: 先生の時間割のマスに印が出て、そこに入っているコマを数えられる', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(() => {
+    const id = Object.keys(state.items).find(x => state.placements[x] && state.placements[x].day && (state.items[x].teas || []).length); const it = state.items[id], q = state.placements[id]; const tea = it.teas[0];
+    state.settings.mochi = { wish: { [tea]: { reason: '通院', memo: '', x: {}, t: { [q.day]: [q.period] } } }, req: {} };
+    state.ui.viewMode = 'teacher'; rerenderAll();
+    const td = document.querySelector(`#grid tr[data-row="${CSS.escape(tea)}"] td[data-day="${q.day}"][data-p="${q.period}"]`);
+    return { cls: td && td.classList.contains('wish-avoid'), title: td && td.title, marks: document.querySelectorAll('#grid td.wish-avoid').length, hits: mochiWishHits().filter(h => h.tea === tea).length };
+  });
+  assert(r.cls && /避けたい/.test(r.title) && /通院/.test(r.title) && r.marks === 1, '印が出ない: ' + JSON.stringify(r));
+  assert(r.hits === 1, '△に入っているコマの数が違う: ' + r.hits);
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
