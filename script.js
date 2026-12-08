@@ -6192,15 +6192,17 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       html += `<tr data-row="${escapeAttr(key)}"><th draggable="true" data-rowkey="${escapeAttr(key)}" title="${escapeAttr(title)}">${escapeHtml(label)}</th>`;
       for (const d of adays) {
         for (let p = 1; p <= maxPeriod(d); p++) {
-          let forbid = false;
+          let forbid = false, wish = null;
           if (mode === 'teacher') {
             forbid = isUnavailableForTeacher(key, d, p);
+            // 持ち時間調査の個人要望で △（できれば避けたい）が付いた時間
+            if (!forbid) { const w = ((state.settings.mochi || {}).wish || {})[key]; if (w && w.t && (w.t[d] || []).includes(p)) wish = w; }
           }
           // クラスモード・教室モードでは教員不定のため、セル自体の禁則表示は行わない
           // (ドラッグ中のハイライト◎/×バッジで個別に判定される)
           const isDaySep = (d !== lastDay) && (p === maxPeriod(d));
-          const cls = [forbid ? 'forbidden' : '', isDaySep ? 'day-sep' : '', LUNCH_AFTER && p === LUNCH_AFTER + 1 ? 'lunch-next' : ''].filter(Boolean).join(' '); // lunch-next: 昼休みのすぐ後（区切り線を出す）
-          html += `<td data-day="${d}" data-p="${p}" class="${cls}"></td>`;
+          const cls = [forbid ? 'forbidden' : '', wish ? 'wish-avoid' : '', isDaySep ? 'day-sep' : '', LUNCH_AFTER && p === LUNCH_AFTER + 1 ? 'lunch-next' : ''].filter(Boolean).join(' '); // lunch-next: 昼休みのすぐ後（区切り線を出す）
+          html += `<td data-day="${d}" data-p="${p}" class="${cls}"${wish ? ` title="${escapeAttr('△ できれば避けたい時間' + (wish.reason ? '（' + wish.reason + '）' : '') + (wish.memo ? ' ' + wish.memo : ''))}"` : ''}></td>`;
         }
       }
       html += `</tr>`;
@@ -13715,10 +13717,19 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       + sec('教科要望（一覧に残します。設定は手で入れてください）', rp.req.map(q => `<div>${esc(q.dept)}｜${esc(q.type)}：${esc(q.target)}　${esc(q.detail)}${q.why ? '（' + esc(q.why) + '）' : ''}</div>`))
       + sec('個人要望で、駒入盤に登録のない名前（取り込みません）', rp.unknown.map(t => `<div>${esc(t)}</div>`), 'warn') + `</div>`;
   }
+  // △（できれば避けたい）の時間に入っているコマ。[{ tea, id, day, period }]
+  function mochiWishHits() {
+    const m = mochiCfg(); const out = [];
+    for (const id in state.items) { const q = state.placements[id]; if (!q || !q.day) continue; const it = state.items[id];
+      for (const t of it.teas || []) { const w = m.wish[t]; if (!w || !w.t) continue; for (let k2 = 0; k2 < (it.span || 1); k2++) if ((w.t[q.day] || []).includes(q.period + k2)) { out.push({ tea: t, id, day: q.day, period: q.period + k2 }); break; } } }
+    return out;
+  }
   // 取り込んである要望の一覧（窓の下に出す）
   function mochiStoredHTML() {
     const m = mochiCfg(); const esc = escapeHtml; const ws = Object.keys(m.wish), ds = Object.keys(m.req).filter(d => (m.req[d] || []).length); if (!ws.length && !ds.length) return '';
-    return `<details class="mc-stored"><summary>📋 取り込んである要望（個人 ${ws.length}人・教科 ${ds.length}）</summary>`
+    const hits = mochiWishHits(); const hitBy = {}; for (const h of hits) (hitBy[h.tea] || (hitBy[h.tea] = [])).push(DAYJP[h.day] + h.period);
+    return `<details class="mc-stored"><summary>📋 取り込んである要望（個人 ${ws.length}人・教科 ${ds.length}）${hits.length ? `　⚠ △の時間に入っているコマ ${hits.length}` : ''}</summary>`
+      + (hits.length ? `<div class="mc-hit">△（できれば避けたい）の時間に授業が入っている先生：${Object.keys(hitBy).map(t => `${esc(_kzTea(t))}（${esc(hitBy[t].join('・'))}）`).join('、')}</div>` : '')
       + ws.sort((a, b) => a.localeCompare(b, 'ja')).map(t => { const w = m.wish[t]; return `<div>${esc(_kzTea(t))}：${Object.keys(w.x || {}).length ? '× ' + esc(_mcSlots(w.x)) : ''}${Object.keys(w.t || {}).length ? '　△ ' + esc(_mcSlots(w.t)) : ''}${w.reason ? '　理由：' + esc(w.reason) : ''}${w.memo ? '（' + esc(w.memo) + '）' : ''}</div>`; }).join('')
       + ds.map(d => m.req[d].map(q => `<div>${esc(d)}｜${esc(q.type)}：${esc(q.target)}　${esc(q.detail)}${q.why ? '（' + esc(q.why) + '）' : ''}</div>`).join('')).join('') + `</details>`;
   }
@@ -21672,7 +21683,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.deepImprove = deepImprove; window.deepImproveUI = deepImproveUI; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.explainProblemCause = explainProblemCause; window.allowProblem = allowProblem; window.unallowProblem = unallowProblem; window.allowedProblemSet = allowedProblemSet; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.applyBlockPlacement = applyBlockPlacement; window.blockPlanTable = blockPlanTable; window.buildCheckWorkbook = buildCheckWorkbook; window.exportCheckExcel = exportCheckExcel; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.rebuildFixedSlots = rebuildFixedSlots; window.fixedSlotsOf = fixedSlotsOf; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.compareVersionsHTML = compareVersionsHTML; window.whatIfTargets = whatIfTargets; window.buildWhatIf = buildWhatIf; window.openWhatIf = openWhatIf; window.rebuildFromScratch = rebuildFromScratch; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves; window.gradeSuggestion = gradeSuggestion; window.sugRuleCounts = sugRuleCounts; window.sugPlacementsAfter = sugPlacementsAfter; window.sugEnrich = sugEnrich; window.sugLookahead = sugLookahead; window.sugDiffText = sugDiffText; window.showCellMarks = showCellMarks; window.cellQuickPlans = cellQuickPlans; window.clearCellMarks = clearCellMarks; window.initCellMarks = initCellMarks; window.sugSummaryFor = sugSummaryFor; window.openKouza = openKouza; window.kouzaModel = kouzaModel; window.buildKouzaWorkbook = buildKouzaWorkbook; window.kouzaSetTeachers = kouzaSetTeachers; window.kouzaCfg = kouzaCfg; window.kouzaHomeroomGuess = kouzaHomeroomGuess; window.parseKouzaWorkbook = parseKouzaWorkbook; window.kouzaImportPlan = kouzaImportPlan; window.applyKouzaImport = applyKouzaImport; window.sugAllFor = sugAllFor; window.cellMarksActive = () => _cmRun;
-      window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.buildMochiWorkbook = buildMochiWorkbook; window.parseMochiWorkbook = parseMochiWorkbook; window.mochiImportPlan = mochiImportPlan; window.mochiEntries = mochiEntries; window.parseMochiRequests = parseMochiRequests; window.mochiRequestPlan = mochiRequestPlan; window.applyMochiRequests = applyMochiRequests; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
+      window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.buildMochiWorkbook = buildMochiWorkbook; window.parseMochiWorkbook = parseMochiWorkbook; window.mochiImportPlan = mochiImportPlan; window.mochiEntries = mochiEntries; window.parseMochiRequests = parseMochiRequests; window.mochiRequestPlan = mochiRequestPlan; window.applyMochiRequests = applyMochiRequests; window.mochiWishHits = mochiWishHits; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;
       window.invalidateIndex = invalidateIndex;

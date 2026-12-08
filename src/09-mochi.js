@@ -188,10 +188,19 @@
       + sec('教科要望（一覧に残します。設定は手で入れてください）', rp.req.map(q => `<div>${esc(q.dept)}｜${esc(q.type)}：${esc(q.target)}　${esc(q.detail)}${q.why ? '（' + esc(q.why) + '）' : ''}</div>`))
       + sec('個人要望で、駒入盤に登録のない名前（取り込みません）', rp.unknown.map(t => `<div>${esc(t)}</div>`), 'warn') + `</div>`;
   }
+  // △（できれば避けたい）の時間に入っているコマ。[{ tea, id, day, period }]
+  function mochiWishHits() {
+    const m = mochiCfg(); const out = [];
+    for (const id in state.items) { const q = state.placements[id]; if (!q || !q.day) continue; const it = state.items[id];
+      for (const t of it.teas || []) { const w = m.wish[t]; if (!w || !w.t) continue; for (let k2 = 0; k2 < (it.span || 1); k2++) if ((w.t[q.day] || []).includes(q.period + k2)) { out.push({ tea: t, id, day: q.day, period: q.period + k2 }); break; } } }
+    return out;
+  }
   // 取り込んである要望の一覧（窓の下に出す）
   function mochiStoredHTML() {
     const m = mochiCfg(); const esc = escapeHtml; const ws = Object.keys(m.wish), ds = Object.keys(m.req).filter(d => (m.req[d] || []).length); if (!ws.length && !ds.length) return '';
-    return `<details class="mc-stored"><summary>📋 取り込んである要望（個人 ${ws.length}人・教科 ${ds.length}）</summary>`
+    const hits = mochiWishHits(); const hitBy = {}; for (const h of hits) (hitBy[h.tea] || (hitBy[h.tea] = [])).push(DAYJP[h.day] + h.period);
+    return `<details class="mc-stored"><summary>📋 取り込んである要望（個人 ${ws.length}人・教科 ${ds.length}）${hits.length ? `　⚠ △の時間に入っているコマ ${hits.length}` : ''}</summary>`
+      + (hits.length ? `<div class="mc-hit">△（できれば避けたい）の時間に授業が入っている先生：${Object.keys(hitBy).map(t => `${esc(_kzTea(t))}（${esc(hitBy[t].join('・'))}）`).join('、')}</div>` : '')
       + ws.sort((a, b) => a.localeCompare(b, 'ja')).map(t => { const w = m.wish[t]; return `<div>${esc(_kzTea(t))}：${Object.keys(w.x || {}).length ? '× ' + esc(_mcSlots(w.x)) : ''}${Object.keys(w.t || {}).length ? '　△ ' + esc(_mcSlots(w.t)) : ''}${w.reason ? '　理由：' + esc(w.reason) : ''}${w.memo ? '（' + esc(w.memo) + '）' : ''}</div>`; }).join('')
       + ds.map(d => m.req[d].map(q => `<div>${esc(d)}｜${esc(q.type)}：${esc(q.target)}　${esc(q.detail)}${q.why ? '（' + esc(q.why) + '）' : ''}</div>`).join('')).join('') + `</details>`;
   }

@@ -7712,3 +7712,8 @@ body.fit-all #grid-wrapper { overflow: auto; }
 body.kouza-open #modal.show { z-index: 9600; }
 
 .mc-stored { margin-top: 8px; font-size: 12px; color: #334155; } .mc-stored summary { cursor: pointer; font-weight: 700; } .mc-stored > div { padding: 2px 0 2px 10px; border-bottom: 1px dotted #e2e8f0; }
+
+/* 個人要望の △（できれば避けたい時間）: 先生の行のマスに薄い印 */
+.timetable td.wish-avoid { background-image: repeating-linear-gradient(135deg, rgba(245, 158, 11, .16) 0 5px, transparent 5px 10px); position: relative; }
+.timetable td.wish-avoid::after { content: "△"; position: absolute; right: 1px; top: 0; font-size: 9px; line-height: 1; color: #b45309; font-weight: 900; pointer-events: none; }
+.mc-stored .mc-hit { color: #b45309; font-weight: 700; }
