@@ -39,12 +39,11 @@
   // opts: { dept: 教科名（無ければ全教科を1冊に）, fill: 今の担当を入れておく, deadline: 締切の文 }
   function buildMochiWorkbook(opts = {}) {
     const wb = XLSX.utils.book_new(); const k = kouzaCfg(); const year = k.year || (new Date().getFullYear() + '年度');
-    const F = 'ＭＳ Ｐゴシック'; const thin = { style: 'thin', color: { rgb: '000000' } };
-    const st = (o = {}) => ({ font: { name: F, sz: o.sz || 11, bold: !!o.bold }, alignment: { horizontal: o.h || 'center', vertical: 'center', wrapText: !!o.wrap, shrinkToFit: o.shrink !== false }, ...(o.fill ? { fill: { patternType: 'solid', fgColor: { rgb: o.fill } } } : {}), ...(o.border === false ? {} : { border: { top: thin, bottom: thin, left: thin, right: thin } }) });
+    const st = xlStyler({ sz: 11, shrink: true });
     const all = mochiEntries(); const depts = opts.dept ? [opts.dept] : mochiDepts(); const N = MOCHI_PER_ROW;
     const deadline = opts.deadline || '＊　　月　　日（　）までに入力し、更にプリントアウトして提出';
     for (const dept of depts) {
-      const ws = {}, merges = [], heights = []; const put = (r, c, v, s) => { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: typeof v === 'number' ? 'n' : 's', s }; };
+      const ws = {}, merges = [], heights = []; const put = (r, c, v, s) => xlPut(ws, r, c, v, s);
       put(0, 0, year, st({ sz: 12, bold: true, border: false, h: 'left' })); put(0, 2, 'ＴＴ・展開も一人ずつ一枠に記入して下さい', st({ border: false, h: 'left', shrink: false })); put(0, N + 1, '総計', st({ bold: true }));
       put(1, 0, dept, st({ sz: 14, bold: true, border: false, h: 'left' }));
       let r = 3; const sumCells = []; const blocks = [];
@@ -87,7 +86,7 @@
     for (const dept of depts) {
       const pre = opts.dept ? '' : String(dept).slice(0, 20) + '・'; const mine = all.filter(e => e.dept === dept); const teas = mochiDeptTeachers(dept, mine);
       { // 個人要望
-        const ws = {}, merges = []; const put = (r, c, v, s2) => { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: 's', s: s2 }; }; const L = { border: false, h: 'left', shrink: false };
+        const ws = {}, merges = []; const put = (r, c, v, s2) => xlPut(ws, r, c, String(v ?? ''), s2); const L = { border: false, h: 'left', shrink: false };
         put(0, 0, year, st(L)); put(0, 2, '時間割作成にあたっての個人要望', st({ sz: 14, bold: true, border: false, h: 'left', shrink: false }));
         put(1, 0, '教科', st({ bold: true })); put(1, 1, dept, st({ bold: true }));
         put(2, 0, '授業を入れられない時間に ×、できれば避けたい時間に △ を書いて下さい（空欄＝入れてよい）。要望が無い先生は、空欄のままで構いません。', st(L));
@@ -107,7 +106,7 @@
         XLSX.utils.book_append_sheet(wb, ws, (pre + '個人要望').slice(0, 31));
       }
       { // 教科要望
-        const ws = {}, merges = []; const put = (r, c, v, s2) => { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: 's', s: s2 }; }; const L = { border: false, h: 'left', shrink: false };
+        const ws = {}, merges = []; const put = (r, c, v, s2) => xlPut(ws, r, c, String(v ?? ''), s2); const L = { border: false, h: 'left', shrink: false };
         put(0, 0, year, st(L)); put(0, 2, '時間割作成にあたっての教科要望', st({ sz: 14, bold: true, border: false, h: 'left', shrink: false }));
         put(1, 0, '教科', st({ bold: true })); put(1, 1, dept, st({ bold: true }));
         put(2, 0, '当てはまる行に ○ を付け、科目・クラスと内容を書いて下さい。要望が無ければ、空欄のままで構いません。必ずしも要望通りになるとは限りませんので、御了承下さい。', st(L));

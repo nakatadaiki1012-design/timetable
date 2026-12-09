@@ -9,6 +9,16 @@
        ・在籍／担任／副担任／学年付 は、この表に直接入力する（state.settings.kouza に保存）
        ・Excel へ、同じ並び・罫線・灰色・つないだマスで書き出す
   ======================= */
+  // Excel（xlsx-js-style）の書式づくりの共通部品（担当者一覧・持ち時間調査で使う）
+  //   xlStyler(既定) … 既定（文字の大きさ・折り返し・縮小）を決めた書式の関数を返す。st({ bold, h, fill, border:false … })
+  //   xlPut(ws, 行, 列, 値, 書式) … マスに値と書式を入れる（数は数として入れる）
+  const XL_FONT = 'ＭＳ Ｐゴシック';
+  const XL_THIN = { style: 'thin', color: { rgb: '000000' } }, XL_MED = { style: 'medium', color: { rgb: '000000' } };
+  function xlStyler(base = {}) {
+    return (o = {}) => { const x = { ...base, ...o };
+      return { font: { name: XL_FONT, sz: x.sz || 11, bold: !!x.bold }, alignment: { horizontal: x.h || 'center', vertical: 'center', wrapText: !!x.wrap, shrinkToFit: !!x.shrink }, ...(x.fill ? { fill: { patternType: 'solid', fgColor: { rgb: x.fill } } } : {}), ...(x.border === false ? {} : { border: { top: XL_THIN, bottom: XL_THIN, left: XL_THIN, right: XL_THIN } }) }; };
+  }
+  function xlPut(ws, r, c, v, s) { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: typeof v === 'number' ? 'n' : 's', s }; }
   function kouzaCfg() { const s = state.settings; if (!s.kouza || typeof s.kouza !== 'object') s.kouza = {}; const k = s.kouza; for (const f of ['tannin', 'fuku', 'tsuki', 'enroll', 'bandNames']) if (!k[f] || typeof k[f] !== 'object') k[f] = {}; return k; }
   // 担任・副担任の推定: そのクラスのＬＨＲ（無ければ総合的な探究の時間）を持つ先生の1人目を担任、2人目を副担任とみる
   function kouzaHomeroomGuess() {
@@ -244,9 +254,7 @@
   // ── Excel（様式に合わせた書式）
   function buildKouzaWorkbook() {
     const m = kouzaModel(); const k = kouzaCfg(); const wb = XLSX.utils.book_new(); const hrGuess = kouzaHomeroomGuess();
-    const F = 'ＭＳ Ｐゴシック'; const thin = { style: 'thin', color: { rgb: '000000' } }, med = { style: 'medium', color: { rgb: '000000' } };
-    const st = (o = {}) => ({ font: { name: F, sz: o.sz || 12, bold: !!o.bold }, alignment: { horizontal: o.h || 'center', vertical: 'center', wrapText: o.wrap !== false, shrinkToFit: !!o.shrink }, ...(o.fill ? { fill: { patternType: 'solid', fgColor: { rgb: o.fill } } } : {}), ...(o.border === false ? {} : { border: { top: thin, bottom: thin, left: thin, right: thin } }) });
-    const put = (ws, r, c, v, s) => { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: typeof v === 'number' ? 'n' : 's', s }; };
+    const med = XL_MED; const st = xlStyler({ sz: 12, wrap: true }); const put = xlPut; const F = XL_FONT;
     // 表の行（kouzaGradeRows の形）をシートに書く。戻り値 = 次の行
     const writeRows = (ws, merges, rows, r0, nCols, heights, hpt) => {
       const used = {}; // 上の行から伸びているマス
