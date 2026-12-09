@@ -2,7 +2,7 @@ window.addEventListener('error', (e) => { try { flash('JSエラー: ' + (e.messa
 window.addEventListener('scroll', () => { try { hideHoverTip(); } catch { } }, true);
 window.addEventListener('unhandledrejection', (e) => { try { flash('Promiseエラー'); console.error(e.reason); } catch { } });
 
-// v62.3 hotfix: calculatePlacementDifficulty が未定義でもランダム外し等が動くようにする
+// v62.3 hotfix: calculatePlacementDifficulty が未定義でも動くようにする
 // （古い版のscript.jsや部分差し替えで関数が欠けている場合の保険）
 var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'function') ? calculatePlacementDifficulty : function (id) {
   try {
@@ -254,69 +254,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     DAYS.length = 0;
     for (let i = 0; i < n; i++) DAYS.push(ALL_DAY_KEYS[i]);
   }
-  /* v48: 仮配置モード（Sandboxモード） */
-  let _sandboxMode = false;
-  let _sandboxPlacements = null; // 仮配置中の placements バックアップ（元の状態）
 
-  function enableSandbox() {
-    if (_sandboxMode) { flash('すでに仮配置モードです'); return; }
-    _sandboxMode = true;
-    _sandboxPlacements = deepClone(state.placements); // 元の状態を保存
-    _updateSandboxUI(true);
-    flash('🧪 仮配置モード開始。変更は確定/破棄するまで保存されません。');
-  }
-
-  function commitSandbox() {
-    if (!_sandboxMode) { flash('仮配置モードではありません'); return; }
-    if (!confirm('現在の仮配置を本配置として確定しますか？（元に戻せません）')) return;
-    pushHistory('sandbox-commit');
-    _sandboxMode = false;
-    _sandboxPlacements = null;
-    markDirty('sandbox');
-    _updateSandboxUI(false);
-    flash('✅ 仮配置を確定しました');
-  }
-
-  function discardSandbox() {
-    if (!_sandboxMode) { flash('仮配置モードではありません'); return; }
-    if (!confirm('仮配置を破棄して元の状態に戻しますか？')) return;
-    // 元の配置を復元
-    state.placements = _sandboxPlacements;
-    _sandboxMode = false;
-    _sandboxPlacements = null;
-    invalidateIndex();
-    rerenderAll();
-    _updateSandboxUI(false);
-    flash('↩ 仮配置を破棄しました');
-  }
-
-  function _updateSandboxUI(active) {
-    // ヘッダーバナー
-    let banner = document.getElementById('sandbox-banner');
-    if (!banner) {
-      banner = document.createElement('div');
-      banner.id = 'sandbox-banner';
-      banner.className = 'sandbox-banner';
-      // ヘッダーに挿入
-      const hdr = document.querySelector('.app-header');
-      if (hdr) hdr.insertBefore(banner, hdr.firstChild);
-    }
-    if (active) {
-      banner.innerHTML = `<span class="sandbox-label">🧪 仮配置モード</span>
-      <button id="btn-sandbox-commit" class="btn primary" style="padding:2px 10px;font-size:11px">✅ 確定</button>
-      <button id="btn-sandbox-discard" class="btn danger" style="padding:2px 8px;font-size:11px">✕ 破棄</button>`;
-      banner.style.display = 'flex';
-      document.getElementById('btn-sandbox-commit')?.addEventListener('click', commitSandbox);
-      document.getElementById('btn-sandbox-discard')?.addEventListener('click', discardSandbox);
-      document.body.classList.add('sandbox-active');
-    } else {
-      banner.style.display = 'none';
-      document.body.classList.remove('sandbox-active');
-    }
-  }
-
-  // saveNow をサンドボックス中は抑制（仮配置は保存しない）
-  const _origSaveNow = null; // after init
 
   const LS_PREFIX = 'ultimate_tt_v271_';
   const LS_SET_LIST_KEY = 'ultimate_tt_setlist_v271';
@@ -500,13 +438,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     { s: 95, l: 48 }, { s: 92, l: 52 }, { s: 98, l: 44 }, { s: 88, l: 56 }, { s: 94, l: 50 },
     { s: 100, l: 42 }, { s: 90, l: 54 }, { s: 96, l: 46 }, { s: 86, l: 58 }, { s: 93, l: 49 },
   ];
-  function deptBaseColor(dept) {
-    if (!dept) return null;
-    const h_idx = hashStr('dept:' + dept) % DEPT_HUES.length;
-    const sl_idx = hashStr('deptSL:' + dept) % DEPT_SL.length;
-    const h = DEPT_HUES[h_idx];
-    return { h, s: DEPT_SL[sl_idx].s, l: DEPT_SL[sl_idx].l };
-  }
   function hslToHex(h, s, l) {
     s /= 100; l /= 100;
     const a = s * Math.min(l, 1 - l);

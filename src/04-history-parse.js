@@ -96,8 +96,6 @@
     }
   });
   function saveNow() {
-    // v48: 仮配置モード中は保存しない
-    if (_sandboxMode) return;
     try {
       state.autosave.saving = true; updateAutosaveUI();
       sanitizeState('保存前');
