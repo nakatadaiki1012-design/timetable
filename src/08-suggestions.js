@@ -1584,121 +1584,6 @@
     };
   }
 
-  /* ── 提案カードの「操作テキスト」生成（例：言語文化１−１を在庫から水５へ） ── */
-  function buildMoveDescLines(moves, opts) {
-    // 各moveを「〇〇（クラス/担当）を△△から◇◇へ」の行に変換
-    // opts.chainSwap=true の場合: 最後のコマが主役（目標）、それ以前が退避ステップ
-    const moveIdSet = new Set(moves.map(m => m.id));
-    const isChain = !!(opts && opts.chainSwap && moves.length >= 2);
-    const mainIdx = isChain ? moves.length - 1 : 0; // 主役のインデックス
-
-    return moves.map((m, mi) => {
-      const it = state.items[m.id];
-      const scfg = state.subjectCfg[it?.subjKey] || {};
-      const subjName = scfg.abbr || it?.subj || m.id;
-      const cls = (it?.cls || []).join('・');
-      const tea = (it?.teas || []).map(t => state.teacherCfg[t]?.abbr || t).join('・');
-      const fromPlc = state.placements[m.id];
-      const span = it?.span || 1;
-      const toStr = `${DAYJP[m.day]}${m.period}${span === 2 ? `–${m.period + 1}` : ''}限`;
-      const fromStr = fromPlc
-        ? `${DAYJP[fromPlc.day]}${fromPlc.period}${span === 2 ? `–${fromPlc.period + 1}` : ''}限`
-        : '在庫';
-
-      // 移動先に別のコマがあるか調べる
-      let displacedNote = '';
-      try {
-        for (const [pid, plc] of Object.entries(state.placements)) {
-          if (!plc || moveIdSet.has(pid)) continue;
-          if (plc.day === m.day && plc.period === m.period) {
-            const dIt = state.items[pid];
-            if (!dIt) continue;
-            const sharedCls = (it?.cls || []).some(c => (dIt.cls || []).includes(c));
-            if (sharedCls) {
-              const dsc = state.subjectCfg[dIt.subjKey] || {};
-              const dAbbr = dsc.abbr || dIt.subj || '';
-              displacedNote = `（${escapeHtml(dAbbr)}を退かす）`;
-            }
-          }
-        }
-      } catch (e) { }
-
-      // 連鎖移動のprefix: 退避ステップには「まず/次に」、主役には「→ 目的」マーク
-      let prefix, rowClass;
-      if (isChain) {
-        if (mi === mainIdx) {
-          prefix = '🎯 ';
-          rowClass = 'mdc-row mdc-main mdc-chain-goal';
-        } else if (mi === 0) {
-          prefix = moves.length - 1 === 1 ? 'まず ' : `①退避 `;
-          rowClass = 'mdc-row mdc-chain-prereq';
-        } else {
-          prefix = `${'①②③④⑤'[mi]}退避 `;
-          rowClass = 'mdc-row mdc-chain-prereq';
-        }
-      } else {
-        prefix = mi === 0 ? '' : 'そして ';
-        rowClass = `mdc-row${mi === 0 ? ' mdc-main' : ''}`;
-      }
-
-      return `<div class="${rowClass}">
-      <span class="mdc-prefix">${escapeHtml(prefix)}</span>
-      <span class="mdc-subj">${escapeHtml(subjName)}</span>
-      ${cls ? `<span class="mdc-cls">${escapeHtml(cls)}</span>` : ''}
-      ${tea ? `<span class="mdc-tea">${escapeHtml(tea)}</span>` : ''}
-      <span class="mdc-from">${escapeHtml(fromStr)}</span>
-      <span class="mdc-arr">➜</span>
-      <span class="mdc-to">${escapeHtml(toStr)}</span>
-      ${displacedNote ? `<span class="mdc-displaced">${displacedNote}</span>` : ''}
-    </div>`;
-    }).join('');
-  }
-
-  function renderSugItem(s, idx) {
-    const title = s.title || '';
-    const moves = s.moves || [];
-    const reasonStr = (s.reason || []).join(' · ');
-    const hasViolation = (s.score || 0) < 0;
-    const isForceItem = (title || '').includes('強制');
-
-    // ── 操作説明テキスト（メイン表示）
-    const descLines = buildMoveDescLines(moves, { chainSwap: !!(s.chainSwap) });
-
-    // ── ミニ時間割グリッド（教員視点・移動元→移動先を矢印で示す）
-    // duplication回避: miniTT（テーブル形式）はgrid代替なので一方のみ表示
-    const miniGridHTML = buildSugMiniGridHTML(moves);
-
-    const scoreVal = Math.round(s.score || 0);
-    const scoreBarW = Math.min(100, Math.max(0, scoreVal + 20)) + '%';
-    const scoreColor = scoreVal >= 80 ? '#22c55e' : scoreVal >= 50 ? '#f59e0b' : scoreVal >= 0 ? '#94a3b8' : '#ef4444';
-    const scoreHTML = `<div class="sug-score-wrap" title="スコア: ${scoreVal}">
-    <div class="sug-score-bar" style="width:${scoreBarW};background:${scoreColor}"></div>
-    <span class="sug-score-num" style="color:${scoreColor}">${scoreVal}</span>
-  </div>`;
-
-    const isForceStr = isForceItem ? '<span class="sug-type-badge force-badge">⚠ 強制</span>' : '';
-    const noStockBadge = s.noStock ? '<span class="sug-type-badge nostk-badge">✓ 在庫不使用</span>' : '';
-    const chainBadge = (s.chainDepth >= 2 && !s.mark) ? `<span class="sug-type-badge chain-badge">${s.chainDepth}手連動</span>` : '';
-    const markBadge = s.mark ? `<span class="sug-mark sug-mark-${'◎○△✕'.indexOf(s.mark)}" title="◎そのまま使える ○ほぼ問題なし △引き換えあり ✕おすすめしない">${s.mark}</span>` : '';
-
-    return `
-    <div class="sug-item${hasViolation ? ' sug-warn' : ''}${isForceItem ? ' sug-force' : ''}" data-moves='${JSON.stringify(moves).replace(/'/g, "&apos;")}'>
-      <div class="sug-item-header">
-        <div class="sug-title">${markBadge}${isForceStr}${noStockBadge}${chainBadge}${escapeHtml(title)}${hasViolation ? ' <span class="sug-vbadge">⚠ 違反あり</span>' : ''}</div>
-        ${s.mark ? '' : scoreHTML}
-      </div>
-      <div class="mdc-wrap">${descLines}</div>
-      ${reasonStr ? `<div class="sug-reason">${escapeHtml(reasonStr)}</div>` : ''}
-      ${miniGridHTML ? `<div class="sug-mini-grids">${miniGridHTML}</div>` : ''}
-      <div class="btnrow">
-        <button class="apply${isForceItem ? ' apply-force' : ''}" data-idx="${idx}">${isForceItem ? '⚠ 強制採用' : '✓ 採用'}</button>
-        <button class="why" data-idx="${idx}">詳細</button>
-        <button class="sug-pin-btn" data-idx="${idx}" title="ピン留め (P)">📌</button>
-      </div>
-    </div>
-  `;
-  }
-
   /**
    * v42: 提案カード内に表示する簡易個人窓グリッド
    * 関係する教員(最大2名)の時間割をミニ表示し、移動元/先を色付け
@@ -2266,39 +2151,6 @@
     }
   }
 
-  /* v39: 印刷自動フィット — A4縦1枚に収まるようcellStep/fontStepを自動算出 */
-  function printAutoFit() {
-    const type = $('#print-type')?.value || 'class';
-    const keys = getAxisKeys(type);
-    if (!keys.length) { flash('データがありません'); return; }
-    const maxP = Math.max(...DAYS.map(d => maxPeriod(d)));
-
-    // A4縦の利用可能高さ（mm→px換算, 96dpi）: 297mm - マージン30mm ≈ 267mm → 1013px
-    // ただしブラウザのCSSピクセルとmm変換は近似
-    const pageH = 960; // px (conservative)
-    const rowCount = maxP + 1; // +1 for header
-    const targetCellH = Math.floor((pageH / rowCount) - 2); // -2px for borders
-
-    const cellSizes = [28, 34, 40, 46, 52, 58, 66, 76, 88, 100, 120, 140];
-    const fontSizes = [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24];
-    const baseIdx = 3;
-
-    // cellStep: cellSizes[baseIdx+step] <= targetCellH
-    let bestCellStep = -4;
-    for (let s = -4; s <= 8; s++) {
-      if (cellSizes[clamp(baseIdx + s, 0, cellSizes.length - 1)] <= targetCellH) bestCellStep = s;
-    }
-
-    // fontStep: 対応するフォントサイズ（cellの比率で決定）
-    const bestFontStep = Math.max(-4, bestCellStep - 1);
-
-    state.ui.printCellStep = bestCellStep;
-    state.ui.printFontStep = bestFontStep;
-    markDirty('ui');
-    renderPrint();
-    flash(`自動フィット: セル高${cellSizes[clamp(baseIdx + bestCellStep, 0, cellSizes.length - 1)]}px / 文字${fontSizes[clamp(baseIdx + bestFontStep, 0, fontSizes.length - 1)]}px`);
-  }
-
   function applySuggestion(s) {
     const moves0 = s?.moves || [];
     if (!moves0.length) return;
@@ -2503,15 +2355,6 @@
     return out.slice(0, 8);
   }
 
-  /**
-   * v49+: computeChainSwapSuggestions
-   * puzSearch を使ったグリッド内連動提案（配置済みコマ用）
-   * 在庫退避なし・全コマ制約チェック済み
-   */
-  function computeChainSwapSuggestions(id) {
-    return computeLinkedSuggestions(id);
-  }
-
   function computeForceSuggestions(id) {
     const it = state.items[id];
     if (!it) return [];
@@ -2533,18 +2376,6 @@
     }
     out.sort((a, b) => (b.score || 0) - (a.score || 0));
     return out.slice(0, 12);
-  }
-  /**
-   * v49+: computeStashSuggestions
-   * 未配置コマ向け。puzSearch を使ったグリッド内連動提案。
-   * 在庫退避なし・全コマ制約チェック付き。
-   */
-  function computeStashSuggestions(id) {
-    const it = state.items[id];
-    if (!it || state.placements[id]) return []; // 未配置コマのみ対象
-
-    // computeLinkedSuggestions は配置済み・未配置どちらにも対応
-    return computeLinkedSuggestions(id);
   }
 
 

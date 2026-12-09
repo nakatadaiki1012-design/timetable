@@ -631,21 +631,12 @@
 
               <div class="group">
                 <span class="label">AI詳細</span>
-                <select id="ai-algo" class="sel" title="探索アルゴリズム">
-                  <option value="greedy">Greedy</option>
-                  <option value="sa">SA🔥 焼きなまし(高速)</option>
-                  <option value="tabu">Tabu🚫 タブー</option>
-                  <option value="island">Island🏝 島モデル</option>
-                  <option value="ga">GA🧬 遺伝的</option>
-                  <option value="auto" selected>Auto⚡ 全混合</option>
-                </select>
                 <select id="ai-mode" class="sel">
                   <option value="gentle">穏やか</option>
                   <option value="normal" selected>標準</option>
                   <option value="bold">大胆</option>
                 </select>
                 <label class="ai-opt">試行 <input id="ai-tries" class="num" type="number" min="1" max="500" value="30"></label>
-                <label class="ai-opt">時間 <input id="ai-seconds" class="num" type="number" min="0" max="120" value="30">秒</label>
                 <label class="ai-opt">ランダム <input id="ai-rand" type="range" min="0" max="100" value="35"><span id="ai-rand-val" class="muted small">0.35</span></label>
                 <label class="ai-opt"><input id="ai-balance" type="checkbox" checked>偏り抑制</label>
                 <label class="ai-opt"><input id="ai-noconsec" type="checkbox" checked>同教科連続回避</label>
@@ -907,7 +898,7 @@
   <script src="xlsx.min.js"></script>
   <!-- Encoding.js for Shift-JIS output (イデアファイルエクスポート用) -->
   <script src="encoding.min.js"></script>
-  <script src="script.js?v=9662d5d56a"></script>
+  <script src="script.js?v=0b01aa2706"></script>
   <script src="puzzle.js"></script>
   <script src="ai-proposals.js"></script>
   <!-- PDF/Canvas libs lazy-loaded on demand by exportPDF() -->
