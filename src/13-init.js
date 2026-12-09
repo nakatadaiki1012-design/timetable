@@ -488,24 +488,6 @@
     $('#btn-lock-all')?.addEventListener('click', () => lockAllPlaced('lock'));
     $('#btn-unlock-all')?.addEventListener('click', () => lockAllPlaced('unlock'));
     $('#btn-fix-dup-all')?.addEventListener('click', () => { try { resolveAllDuplicatesToStock(); } catch (e) { console.error(e); flash('二重解消でエラー'); } });
-    // 🎲 ランダム外し: delegated binding so it still works even if the header is rerendered
-    if (!document.__randUnplaceBound) {
-      document.__randUnplaceBound = true;
-      document.addEventListener('click', (ev) => {
-        const t = ev?.target?.closest ? ev.target.closest('#btn-rand-unplace, #btn-rand-unplace-heat') : null;
-        if (!t) return;
-        try {
-          const mode = document.getElementById('rand-unplace-mode')?.value || 'hot';
-          if (t.id === 'btn-rand-unplace-heat' || mode === 'heat') randomUnplaceHeatOnly(ev);
-          else randomUnplaceHot(ev);
-        }
-        catch (e) {
-          console.error(e);
-          try { showModal('エラー', 'ランダム外しでエラー: ' + String(e?.message || e)); } catch { }
-          flash('ランダム外しでエラー');
-        }
-      });
-    }
     // ⚙ その他メニュー：項目クリック or 外側クリックで閉じる
     if (!document.__hdrMoreBound) {
       document.__hdrMoreBound = true;
@@ -1453,7 +1435,6 @@
         // これらが未公開だと puzSearch が「DAYS is not defined」でクラッシュし、
         // 連動・三角トレード・パズル(多手先読み)提案が全て無言で0件になる。
         DAYS, DAYJP, maxPeriod, maxPeriodForItem,
-        // クラウド保存(cloud.js)用
         buildProjectPayload, applyProjectData, showModalHTML, escapeHtml,
       });
     } catch (e) { }
