@@ -591,12 +591,16 @@ await test('固定の時間: 固定科目は在庫に戻しても「残りを詰
     await ejectFillUI({ budgetMs: 8000 });
     const after = fixedPlaced.map(id => state.placements[id] ? state.placements[id].day + state.placements[id].period : '在庫');
     let outside = 0; for (const id in state.placements) { const q = state.placements[id]; const a = fixedSlotsOf(IT[id]); if (q?.day && a && !a.includes(q.day + q.period)) outside++; }
-    return { keys: Object.keys(fm).length, blocked, before, after, outside };
+    // 短い時間でも、固定科目を先に置く（ほかのコマと引き換えに在庫に残さない）
+    const shortLeft = [];
+    for (let k = 0; k < 3; k++) { for (const id of fixedPlaced) state.placements[id] = null; invalidateIndex(); await ejectFillUI({ budgetMs: 300 }); shortLeft.push(fixedPlaced.filter(id => !state.placements[id]?.day).length); }
+    return { keys: Object.keys(fm).length, blocked, before, after, outside, shortLeft };
   });
   assert(r.keys > 0, '固定の時間が作られていない');
   assert(r.blocked, '固定の時間以外に置けてしまう');
   assert(r.after.every((x, i) => x !== '在庫'), '固定科目が在庫に残った: ' + JSON.stringify(r));
   assert(r.outside === 0, '固定の時間以外に置かれた固定科目がある: ' + r.outside);
+  assert(r.shortLeft.every(n => n === 0), '短い時間だと固定科目が在庫に残る: ' + JSON.stringify(r.shortLeft));
   // 学校設定の表で時間を書き換えられる
   await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(300);
   assert((await pg.$$('#fixed-slots-table tbody tr')).length > 0, '固定の時間の表が出ない');
