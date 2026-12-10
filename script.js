@@ -12228,6 +12228,16 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
        ・在籍／担任／副担任／学年付 は、この表に直接入力する（state.settings.kouza に保存）
        ・Excel へ、同じ並び・罫線・灰色・つないだマスで書き出す
   ======================= */
+  // Excel（xlsx-js-style）の書式づくりの共通部品（担当者一覧・持ち時間調査で使う）
+  //   xlStyler(既定) … 既定（文字の大きさ・折り返し・縮小）を決めた書式の関数を返す。st({ bold, h, fill, border:false … })
+  //   xlPut(ws, 行, 列, 値, 書式) … マスに値と書式を入れる（数は数として入れる）
+  const XL_FONT = 'ＭＳ Ｐゴシック';
+  const XL_THIN = { style: 'thin', color: { rgb: '000000' } }, XL_MED = { style: 'medium', color: { rgb: '000000' } };
+  function xlStyler(base = {}) {
+    return (o = {}) => { const x = { ...base, ...o };
+      return { font: { name: XL_FONT, sz: x.sz || 11, bold: !!x.bold }, alignment: { horizontal: x.h || 'center', vertical: 'center', wrapText: !!x.wrap, shrinkToFit: !!x.shrink }, ...(x.fill ? { fill: { patternType: 'solid', fgColor: { rgb: x.fill } } } : {}), ...(x.border === false ? {} : { border: { top: XL_THIN, bottom: XL_THIN, left: XL_THIN, right: XL_THIN } }) }; };
+  }
+  function xlPut(ws, r, c, v, s) { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: typeof v === 'number' ? 'n' : 's', s }; }
   function kouzaCfg() { const s = state.settings; if (!s.kouza || typeof s.kouza !== 'object') s.kouza = {}; const k = s.kouza; for (const f of ['tannin', 'fuku', 'tsuki', 'enroll', 'bandNames']) if (!k[f] || typeof k[f] !== 'object') k[f] = {}; return k; }
   // 担任・副担任の推定: そのクラスのＬＨＲ（無ければ総合的な探究の時間）を持つ先生の1人目を担任、2人目を副担任とみる
   function kouzaHomeroomGuess() {
@@ -12463,9 +12473,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   // ── Excel（様式に合わせた書式）
   function buildKouzaWorkbook() {
     const m = kouzaModel(); const k = kouzaCfg(); const wb = XLSX.utils.book_new(); const hrGuess = kouzaHomeroomGuess();
-    const F = 'ＭＳ Ｐゴシック'; const thin = { style: 'thin', color: { rgb: '000000' } }, med = { style: 'medium', color: { rgb: '000000' } };
-    const st = (o = {}) => ({ font: { name: F, sz: o.sz || 12, bold: !!o.bold }, alignment: { horizontal: o.h || 'center', vertical: 'center', wrapText: o.wrap !== false, shrinkToFit: !!o.shrink }, ...(o.fill ? { fill: { patternType: 'solid', fgColor: { rgb: o.fill } } } : {}), ...(o.border === false ? {} : { border: { top: thin, bottom: thin, left: thin, right: thin } }) });
-    const put = (ws, r, c, v, s) => { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: typeof v === 'number' ? 'n' : 's', s }; };
+    const med = XL_MED; const st = xlStyler({ sz: 12, wrap: true }); const put = xlPut; const F = XL_FONT;
     // 表の行（kouzaGradeRows の形）をシートに書く。戻り値 = 次の行
     const writeRows = (ws, merges, rows, r0, nCols, heights, hpt) => {
       const used = {}; // 上の行から伸びているマス
@@ -12675,12 +12683,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   // opts: { dept: 教科名（無ければ全教科を1冊に）, fill: 今の担当を入れておく, deadline: 締切の文 }
   function buildMochiWorkbook(opts = {}) {
     const wb = XLSX.utils.book_new(); const k = kouzaCfg(); const year = k.year || (new Date().getFullYear() + '年度');
-    const F = 'ＭＳ Ｐゴシック'; const thin = { style: 'thin', color: { rgb: '000000' } };
-    const st = (o = {}) => ({ font: { name: F, sz: o.sz || 11, bold: !!o.bold }, alignment: { horizontal: o.h || 'center', vertical: 'center', wrapText: !!o.wrap, shrinkToFit: o.shrink !== false }, ...(o.fill ? { fill: { patternType: 'solid', fgColor: { rgb: o.fill } } } : {}), ...(o.border === false ? {} : { border: { top: thin, bottom: thin, left: thin, right: thin } }) });
+    const st = xlStyler({ sz: 11, shrink: true });
     const all = mochiEntries(); const depts = opts.dept ? [opts.dept] : mochiDepts(); const N = MOCHI_PER_ROW;
     const deadline = opts.deadline || '＊　　月　　日（　）までに入力し、更にプリントアウトして提出';
     for (const dept of depts) {
-      const ws = {}, merges = [], heights = []; const put = (r, c, v, s) => { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: typeof v === 'number' ? 'n' : 's', s }; };
+      const ws = {}, merges = [], heights = []; const put = (r, c, v, s) => xlPut(ws, r, c, v, s);
       put(0, 0, year, st({ sz: 12, bold: true, border: false, h: 'left' })); put(0, 2, 'ＴＴ・展開も一人ずつ一枠に記入して下さい', st({ border: false, h: 'left', shrink: false })); put(0, N + 1, '総計', st({ bold: true }));
       put(1, 0, dept, st({ sz: 14, bold: true, border: false, h: 'left' }));
       let r = 3; const sumCells = []; const blocks = [];
@@ -12723,7 +12730,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     for (const dept of depts) {
       const pre = opts.dept ? '' : String(dept).slice(0, 20) + '・'; const mine = all.filter(e => e.dept === dept); const teas = mochiDeptTeachers(dept, mine);
       { // 個人要望
-        const ws = {}, merges = []; const put = (r, c, v, s2) => { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: 's', s: s2 }; }; const L = { border: false, h: 'left', shrink: false };
+        const ws = {}, merges = []; const put = (r, c, v, s2) => xlPut(ws, r, c, String(v ?? ''), s2); const L = { border: false, h: 'left', shrink: false };
         put(0, 0, year, st(L)); put(0, 2, '時間割作成にあたっての個人要望', st({ sz: 14, bold: true, border: false, h: 'left', shrink: false }));
         put(1, 0, '教科', st({ bold: true })); put(1, 1, dept, st({ bold: true }));
         put(2, 0, '授業を入れられない時間に ×、できれば避けたい時間に △ を書いて下さい（空欄＝入れてよい）。要望が無い先生は、空欄のままで構いません。', st(L));
@@ -12743,7 +12750,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         XLSX.utils.book_append_sheet(wb, ws, (pre + '個人要望').slice(0, 31));
       }
       { // 教科要望
-        const ws = {}, merges = []; const put = (r, c, v, s2) => { ws[XLSX.utils.encode_cell({ r, c })] = { v: v ?? '', t: 's', s: s2 }; }; const L = { border: false, h: 'left', shrink: false };
+        const ws = {}, merges = []; const put = (r, c, v, s2) => xlPut(ws, r, c, String(v ?? ''), s2); const L = { border: false, h: 'left', shrink: false };
         put(0, 0, year, st(L)); put(0, 2, '時間割作成にあたっての教科要望', st({ sz: 14, bold: true, border: false, h: 'left', shrink: false }));
         put(1, 0, '教科', st({ bold: true })); put(1, 1, dept, st({ bold: true }));
         put(2, 0, '当てはまる行に ○ を付け、科目・クラスと内容を書いて下さい。要望が無ければ、空欄のままで構いません。必ずしも要望通りになるとは限りませんので、御了承下さい。', st(L));
