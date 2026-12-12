@@ -7553,3 +7553,6 @@ body.kouza-open #modal.show { z-index: 9600; }
 .timetable td.wish-avoid { background-image: repeating-linear-gradient(135deg, rgba(245, 158, 11, .16) 0 5px, transparent 5px 10px); position: relative; }
 .timetable td.wish-avoid::after { content: "△"; position: absolute; right: 1px; top: 0; font-size: 9px; line-height: 1; color: #b45309; font-weight: 900; pointer-events: none; }
 .mc-stored .mc-hit { color: #b45309; font-weight: 700; }
+
+/* 🚪 この時間を空ける */
+.ev-sum { margin: 8px 0 4px; font-size: 13px; } .ev-list { margin: 4px 0 8px 1.2em; font-size: 13px; line-height: 1.6; } .ev-other { color: #64748b; font-size: 12px; margin-left: 4px; } .ev-left { color: #b45309; font-weight: 700; font-size: 12.5px; margin: 4px 0; }

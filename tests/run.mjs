@@ -1704,6 +1704,36 @@ await test('個人要望の △ をルールの点数に入れる: △ の時間
   await pg.close2();
 });
 
+await test('🚪 この時間を空ける: 先生のその時間の授業を玉突きで動かす案を作り、採用するとその時間が空き、違反は出ない', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    // 動かせる授業を持つ先生と、その時間
+    const id = Object.keys(state.items).find(x => { const q = state.placements[x]; const it = state.items[x]; return q && q.day && !q.locked && !isFixedSubjectItem(it) && (it.teas || []).length === 1 && (it.span || 1) === 1; });
+    const it = state.items[id], q = state.placements[id]; const tea = it.teas[0];
+    const cfg0 = JSON.stringify(state.teacherCfg[tea]); const pl0 = JSON.stringify(state.placements);
+    const slots = evictSlots(tea, q.day, q.period, 'slot');
+    const plan = await planEvict(tea, slots, { budgetMs: 3000 });
+    const sameAfterPlan = JSON.stringify(state.placements) === pl0 && JSON.stringify(state.teacherCfg[tea]) === cfg0;
+    for (const m of plan.moves) state.placements[m.id] = null; for (const m of plan.moves) state.placements[m.id] = { day: m.day, period: m.period, locked: false }; invalidateIndex();
+    const still = evictTargets(tea, slots).length;
+    let v = 0; for (const x in state.items) { const p = state.placements[x]; if (p && p.day) v += (validatePlacement(x, p.day, p.period, 'safe', null).blocks || []).length; }
+    // 1日の場合（その日の授業が全部なくなる案、または動かせなかった授業の一覧）
+    const dayPlan = await planEvict(tea, evictSlots(tea, q.day, 1, 'day'), { budgetMs: 4000 });
+    return { moves: plan.moves.length, left: plan.left.length, still, v, sameAfterPlan, dayMoves: dayPlan.moves.length, dayLeft: dayPlan.left.length };
+  });
+  assert(r.sameAfterPlan, '案を探しただけで、時間割や先生の設定が変わった');
+  assert(r.moves >= 1 && r.left === 0, '案が見つからない: ' + JSON.stringify(r));
+  assert(r.still === 0 && r.v === 0, '時間が空いていない／違反がある: ' + JSON.stringify(r));
+  assert(r.dayMoves + r.dayLeft >= 1, '1日の案が出ない: ' + JSON.stringify(r));
+  // 右クリックのメニューに出る
+  await pg.evaluate(() => { state.ui.viewMode = 'teacher'; rerenderAll(); });
+  await pg.locator('#grid tr[data-row] td[data-day]').first().click({ button: 'right' }); await pg.waitForTimeout(200);
+  assert(await pg.evaluate(() => [...document.querySelectorAll('.ctx-menu *, #ctx-menu *')].some(e => /この時間を空ける/.test(e.textContent))), '右クリックのメニューに出ない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

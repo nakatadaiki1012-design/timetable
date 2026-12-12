@@ -697,6 +697,7 @@
           const any = ids.find(x => !isSpanFill(x, day, p));
           const menu = [];
           menu.push({ muted: true, label: `${DAYJP[day]}${p}` });
+          if (mode === 'teacher') menu.push({ label: '🚪 この時間を空ける（出張・研修など）', act: 'cell_evict', on: () => openEvictDialog(rowKey, day, p) });
           menu.push({ label: '📅 ここに行事を入れる（学年集会など）', act: 'cell_event', on: () => openEventsDialog({ day, p, cls: mode === 'class' ? rowKey : null, target: mode === 'class' ? null : 'all' }) });
           try {
             // このマスに関わる問題（先生の表ならその先生・その日、クラスの表ならそのクラス）
