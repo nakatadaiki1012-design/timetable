@@ -4099,7 +4099,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     { key: 'ab', w: 15, name: '同じ授業の午後が半分より多い', note: '半分を超えた分' },
     { key: 'r3', w: 12, name: '先生の3時間連続', note: '昼休みで切れる' },
     { key: 'bal', w: 10, name: '先生の曜日ごとのコマ数のばらつき', note: '分散（ばらつきの大きさ）× 重み' },
+    { key: 'wish', w: 100, name: '先生の「できれば避けたい時間」（個人要望の △）に授業', note: '持ち時間調査で取り込んだ △ の時間。1コマを1件' },
   ];
+  // 先生ごとの「できれば避けたい時間」（持ち時間調査の個人要望の △）。{ 先生: Set('Mon3', …) }
+  function wishAvoidMap() {
+    const w = ((state.settings && state.settings.mochi) || {}).wish || {}; const out = {};
+    for (const t in w) { const tt = (w[t] && w[t].t) || {}; const set = new Set(); for (const d in tt) for (const p of tt[d] || []) set.add(d + p); if (set.size) out[t] = set; }
+    return out;
+  }
   function ruleWeights() {
     const w = {}; const cfg = (state.settings && state.settings.ruleWeights) || {};
     for (const r of RULE_DEFS) { const v = Number(cfg[r.key]); w[r.key] = Number.isFinite(v) && v >= 0 ? v : r.w; }
@@ -4118,14 +4125,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const IT = state.items; const LUNCH = Number(state.settings.lunchAfter || 0);
     const days = DAYS.filter(d => maxPeriod(d) > 0);
     const cnt = {}; for (const r of RULE_DEFS) cnt[r.key] = 0;
-    const td = {}, meetDay = {}, ma = {}, g = {}, hg = {};
+    const td = {}, meetDay = {}, ma = {}, g = {}, hg = {}; const WA = wishAvoidMap();
     for (const id in IT) {
       const p = placements[id]; if (!p || !p.day) continue;
       const it = IT[id]; const span = it.span || 1;
       const mt = isMeetingItem(it), isMA = !mt && /音楽|美術|^音|^美/.test(it.subj || '');
       for (const t of (it.teas || [])) {
         const k = t + '|' + p.day;
-        for (let q = 0; q < span; q++) { (td[k] ||= []).push(p.period + q); if (isMA) (ma[k] ||= []).push([p.period + q, String(it.cls[0]).split('-')[0]]); }
+        for (let q = 0; q < span; q++) { if (WA[t] && WA[t].has(p.day + (p.period + q))) cnt.wish++; (td[k] ||= []).push(p.period + q); if (isMA) (ma[k] ||= []).push([p.period + q, String(it.cls[0]).split('-')[0]]); }
         if (mt) meetDay[k] = 1;
       }
       if (mt) continue;
@@ -7178,11 +7185,13 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const clsOf = (id) => state.items[id].cls || [];
     const shareCls = (a, b) => clsOf(a).some(c => clsOf(b).includes(c));
     // 問題のあるコマ（先生のその日の4コマ以上・連続、同じ授業の同じ日）を多めに選ぶ
-    let probs = [];
+    let probs = []; const WA = wishAvoidMap();
     const refreshProbs = () => {
       const td = {}, gd = {};
       for (const id of movable) { const s = E.pos[id]; if (s < 0) continue; const d = E.slotDay[s]; for (const t of (state.items[id].teas || [])) (td[t + '|' + d] ||= []).push(id); const it = state.items[id]; (gd[it.subjKey + '|' + clsOf(id).join(',') + '|' + d] ||= []).push(id); }
       probs = []; for (const k in td) if (td[k].length >= 4) probs.push(...td[k]); for (const k in gd) if (gd[k].length > 1) probs.push(...gd[k]);
+      // 先生の「できれば避けたい時間」（個人要望の △）にあるコマも多めに選ぶ
+      for (const id of movable) { const s2 = E.pos[id]; if (s2 < 0) continue; const k2 = E.slotDay[s2] + E.slotP[s2]; if ((state.items[id].teas || []).some(t => WA[t] && WA[t].has(k2))) probs.push(id, id, id); }
     };
     refreshProbs();
     let it = 0, acc = 0, lnsTry = 0, lnsAcc = 0;
@@ -7666,7 +7675,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
      ・各案に点数の内訳（何が良くなり、何が悪くなるか）を付ける
      ・1件も無ければ、解けない理由を出す
   ======================= */
-  const RULE_SHORT = { hp: '保健体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', mas: '音美の学年切替', f5: '5コマの日', spr: '曜日の固まり', fb: '1時間目', fb2: '1時間目2回（週4以上）', ab: '午後の偏り', r3: '3連続', bal: 'ばらつき' };
+  const RULE_SHORT = { wish: '避けたい時間', hp: '保健体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', mas: '音美の学年切替', f5: '5コマの日', spr: '曜日の固まり', fb: '1時間目', fb2: '1時間目2回（週4以上）', ab: '午後の偏り', r3: '3連続', bal: 'ばらつき' };
   const _teaName = (t) => (state.teacherCfg[t] && state.teacherCfg[t].abbr) || t;
   function _tdPeriods(P, t, d) {
     const ps = new Set(), ids = [];
@@ -8099,11 +8108,13 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const teachers = new Set(); for (const id of ids) for (const t of (IT[id].teas || [])) teachers.add(t);
     const availDays = {};
     for (const t of teachers) { const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {}; let ds = days.filter(d => (un[d] || []).length < maxPeriod(d)); availDays[t] = ds.length ? ds : days; }
+    const WA = wishAvoidMap();
     function tdCost(t, d) {
-      const a = occ.get('T' + t); if (!a) return { c: 0, n: 0 };
+      const a = occ.get('T' + t); if (!a) return { c: 0, n: 0 }; const wa = WA[t];
       const ps = []; let meet = false; const ma = [];
-      for (let s = dayStart[d]; s < dayEnd[d]; s++) { const L = a[s]; if (!L.length) continue; ps.push(slotP[s]); for (const o of L) { if (meta[o].mt) meet = true; if (meta[o].ma) ma.push([slotP[s], meta[o].grade]); } }
-      let c = 0; const n = ps.length;
+      let nw = 0;
+      for (let s = dayStart[d]; s < dayEnd[d]; s++) { const L = a[s]; if (!L.length) continue; ps.push(slotP[s]); if (wa && wa.has(d + slotP[s])) nw += L.length; for (const o of L) { if (meta[o].mt) meet = true; if (meta[o].ma) ma.push([slotP[s], meta[o].grade]); } }
+      let c = nw * W.wish; const n = ps.length;
       if (n >= 6) { if (!AL.has('f6|' + t + '|' + d)) c += W.f6 * (n - 5); } else if (n === 5 && maxPeriod(d) < 7 && !meet) c += W.f5;
       let run = 1; for (let i = 1; i < n; i++) { run = (ps[i] === ps[i - 1] + 1 && ps[i - 1] !== LUNCH) ? run + 1 : 1; if (run === 3) c += W.r3; if (run >= 4 && !AL.has('r4|' + t + '|' + d)) c += W.r4; }
       for (const [p1, g1] of ma) for (const [p2, g2] of ma) if (p2 === p1 + 1 && p1 !== LUNCH && g1 !== g2) c += W.mas;
@@ -8370,7 +8381,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
          4. 在庫にほかのコマがある時は先読み（難しいコマ3つが入るか）。入らない数が増える案は印を1段下げる
        ロック・固定の時間・固定科目は、どの段階でも動かさない
   ======================= */
-  const SUG_HEAVY = ['sd', 'f6', 'hp', 'r4', 'mas'], SUG_LIGHT = ['r3', 'f5', 'fb', 'fb2', 'ab', 'spr', 'spd'];
+  const SUG_HEAVY = ['sd', 'f6', 'hp', 'r4', 'mas'], SUG_LIGHT = ['r3', 'f5', 'fb', 'fb2', 'ab', 'spr', 'spd', 'wish'];
   const SUG_MARKS = ['◎', '○', '△', '✕'];
   function sugGradeCfg() { return { aD: 0, aN: 4, bD: 60, bN: 8, cD: 300, cN: 12, polishMax: 4, ...(state.settings.sugGrade || {}) }; }
   function sugRuleCounts(P = state.placements) { const r = ruleScore(P, true); const o = { total: r.total }; for (const k of SUG_HEAVY.concat(SUG_LIGHT)) o[k] = (r.rules[k] || {}).count || 0; return o; }

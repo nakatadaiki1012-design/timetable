@@ -182,7 +182,7 @@ await test('ルールの点数: 好ましくない所を数え、学校設定で
   // 学校設定の表で重みを変える
   await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(400);
   const rows = await pg.$$eval('#rule-score-table input[data-rule]', els => els.length);
-  assert(rows === 13, '点数表の行が足りない: ' + rows);
+  assert(rows === await pg.evaluate(() => RULE_DEFS.length) && rows === 14, '点数表の行が足りない: ' + rows);
   const t0 = await pg.evaluate(() => ruleScore());
   const k = Object.entries(r.base.rules).find(([, v]) => v.count > 0)[0];
   await pg.fill(`#rule-score-table input[data-rule="${k}"]`, '0'); await pg.dispatchEvent(`#rule-score-table input[data-rule="${k}"]`, 'change'); await pg.waitForTimeout(300);
@@ -1680,6 +1680,26 @@ await test('個人要望の △: 先生の時間割のマスに印が出て、�
   });
   assert(r.cls && /避けたい/.test(r.title) && /通院/.test(r.title) && r.marks === 1, '印が出ない: ' + JSON.stringify(r));
   assert(r.hits === 1, '△に入っているコマの数が違う: ' + r.hits);
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
+await test('個人要望の △ をルールの点数に入れる: △ の時間の授業を数え、提案の土台と点数が一致し、改善で △ から外れる', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(async () => {
+    // 授業の多い先生の、今授業がある時間を3つ △ にする
+    const byT = {}; for (const id in state.items) { const q = state.placements[id]; if (!q || !q.day || q.locked || isFixedSubjectItem(state.items[id])) continue; for (const t of state.items[id].teas || []) (byT[t] ||= []).push(q.day + '|' + q.period); }
+    const tea = Object.keys(byT).sort((a, b) => byT[b].length - byT[a].length)[0]; const pick = byT[tea].slice(0, 3);
+    const t = {}; for (const k of pick) { const [d, p] = k.split('|'); (t[d] ||= []).push(Number(p)); }
+    state.settings.mochi = { wish: { [tea]: { reason: '', memo: '', x: {}, t } }, req: {} };
+    const s0 = ruleScore(state.placements, true); const E = createSugEngine();
+    const res = await improveByRules({ budgetMs: 4000 }); for (const c of res.changes) state.placements[c.id] = { day: c.day, period: c.period, locked: false }; invalidateIndex();
+    const s1 = ruleScore(state.placements, true);
+    return { n0: s0.rules.wish.count, pts: s0.rules.wish.points, same: Math.abs(E.cost() - s0.total) < 1, n1: s1.rules.wish.count };
+  });
+  assert(r.n0 === 3 && r.pts === 300, '△ の時間の授業を数えていない: ' + JSON.stringify(r));
+  assert(r.same, '提案の土台の点数と、ルールの点数が合わない');
+  assert(r.n1 < r.n0, '改善しても △ の時間から外れない: ' + JSON.stringify(r));
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });

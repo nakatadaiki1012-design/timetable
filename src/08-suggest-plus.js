@@ -12,7 +12,7 @@
          4. 在庫にほかのコマがある時は先読み（難しいコマ3つが入るか）。入らない数が増える案は印を1段下げる
        ロック・固定の時間・固定科目は、どの段階でも動かさない
   ======================= */
-  const SUG_HEAVY = ['sd', 'f6', 'hp', 'r4', 'mas'], SUG_LIGHT = ['r3', 'f5', 'fb', 'fb2', 'ab', 'spr', 'spd'];
+  const SUG_HEAVY = ['sd', 'f6', 'hp', 'r4', 'mas'], SUG_LIGHT = ['r3', 'f5', 'fb', 'fb2', 'ab', 'spr', 'spd', 'wish'];
   const SUG_MARKS = ['◎', '○', '△', '✕'];
   function sugGradeCfg() { return { aD: 0, aN: 4, bD: 60, bN: 8, cD: 300, cN: 12, polishMax: 4, ...(state.settings.sugGrade || {}) }; }
   function sugRuleCounts(P = state.placements) { const r = ruleScore(P, true); const o = { total: r.total }; for (const k of SUG_HEAVY.concat(SUG_LIGHT)) o[k] = (r.rules[k] || {}).count || 0; return o; }

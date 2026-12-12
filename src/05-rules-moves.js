@@ -1094,7 +1094,14 @@
     { key: 'ab', w: 15, name: '同じ授業の午後が半分より多い', note: '半分を超えた分' },
     { key: 'r3', w: 12, name: '先生の3時間連続', note: '昼休みで切れる' },
     { key: 'bal', w: 10, name: '先生の曜日ごとのコマ数のばらつき', note: '分散（ばらつきの大きさ）× 重み' },
+    { key: 'wish', w: 100, name: '先生の「できれば避けたい時間」（個人要望の △）に授業', note: '持ち時間調査で取り込んだ △ の時間。1コマを1件' },
   ];
+  // 先生ごとの「できれば避けたい時間」（持ち時間調査の個人要望の △）。{ 先生: Set('Mon3', …) }
+  function wishAvoidMap() {
+    const w = ((state.settings && state.settings.mochi) || {}).wish || {}; const out = {};
+    for (const t in w) { const tt = (w[t] && w[t].t) || {}; const set = new Set(); for (const d in tt) for (const p of tt[d] || []) set.add(d + p); if (set.size) out[t] = set; }
+    return out;
+  }
   function ruleWeights() {
     const w = {}; const cfg = (state.settings && state.settings.ruleWeights) || {};
     for (const r of RULE_DEFS) { const v = Number(cfg[r.key]); w[r.key] = Number.isFinite(v) && v >= 0 ? v : r.w; }
@@ -1113,14 +1120,14 @@
     const IT = state.items; const LUNCH = Number(state.settings.lunchAfter || 0);
     const days = DAYS.filter(d => maxPeriod(d) > 0);
     const cnt = {}; for (const r of RULE_DEFS) cnt[r.key] = 0;
-    const td = {}, meetDay = {}, ma = {}, g = {}, hg = {};
+    const td = {}, meetDay = {}, ma = {}, g = {}, hg = {}; const WA = wishAvoidMap();
     for (const id in IT) {
       const p = placements[id]; if (!p || !p.day) continue;
       const it = IT[id]; const span = it.span || 1;
       const mt = isMeetingItem(it), isMA = !mt && /音楽|美術|^音|^美/.test(it.subj || '');
       for (const t of (it.teas || [])) {
         const k = t + '|' + p.day;
-        for (let q = 0; q < span; q++) { (td[k] ||= []).push(p.period + q); if (isMA) (ma[k] ||= []).push([p.period + q, String(it.cls[0]).split('-')[0]]); }
+        for (let q = 0; q < span; q++) { if (WA[t] && WA[t].has(p.day + (p.period + q))) cnt.wish++; (td[k] ||= []).push(p.period + q); if (isMA) (ma[k] ||= []).push([p.period + q, String(it.cls[0]).split('-')[0]]); }
         if (mt) meetDay[k] = 1;
       }
       if (mt) continue;
