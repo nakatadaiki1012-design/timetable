@@ -7522,6 +7522,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const minutes = opts.minutes ?? 5;
     try {
       const before = _clonePl(state.placements); const beforeScore = ruleScore(before);
+      // 組み直す間だけ「同じ日に2回」を重く数える（ほかの問題と引き換えに残さないように）。終わったら元の重みに戻して点数を出す
+      const sdW0 = (state.settings.ruleWeights || {}).sd; const sdStrong = opts.sdStrong !== false && ruleWeights().sd < (opts.sdWeight ?? 1200);
+      const restoreSd = () => { if (!sdStrong) return; const rw = state.settings.ruleWeights || (state.settings.ruleWeights = {}); if (sdW0 === undefined) delete rw.sd; else rw.sd = sdW0; };
+      if (sdStrong) { const rw = state.settings.ruleWeights || (state.settings.ruleWeights = {}); rw.sd = opts.sdWeight ?? 1200; }
+      run.restoreSd = restoreSd;
       const snapName = `組み直す前 ${Math.round(beforeScore)}点`;
       { const snap = { name: snapName, savedAt: now(), data: { placements: deepClone(before) } }; const i = state.snapshots.findIndex(x => x.name === snapName); if (i >= 0) state.snapshots[i] = snap; else state.snapshots.push(snap); try { renderSnapshotList(); } catch (e) { } }
       pushHistory('rebuild');
@@ -7621,11 +7626,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         if (!any) break;
       }
       if (heavyFixed && minutes > 0 && !run.stop) { show('🔁 7/7 仕上げの改善…'); await deepImproveUI(Math.min(1, Math.max(0.2, minutes / 10))); }
-      keepOut(); rerenderAll(); broadcastState(); markDirty('rebuild');
+      restoreSd(); keepOut(); rerenderAll(); broadcastState(); markDirty('rebuild');
       const afterScore = ruleScore();
       show(`🔁 一から組み直しました：ルールの点数 ${Math.round(beforeScore)} → ${Math.round(afterScore)}（前の版はスナップショット「${snapName}」）`);
       return { before, beforeScore, afterScore, snapName, tries: triesDone, bestTry: bestTry ? bestTry.no : 1, left: left() };
-    } finally { _rebuildRun = null; }
+    } finally { try { run.restoreSd && run.restoreSd(); } catch (e) { } _rebuildRun = null; }
   }
   function openRebuildDialog() {
     showModalHTML('🔁 一から組み直す', `<div class="ps-wrap">
