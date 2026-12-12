@@ -60,11 +60,13 @@
     const teachers = new Set(); for (const id of ids) for (const t of (IT[id].teas || [])) teachers.add(t);
     const availDays = {};
     for (const t of teachers) { const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {}; let ds = days.filter(d => (un[d] || []).length < maxPeriod(d)); availDays[t] = ds.length ? ds : days; }
+    const WA = wishAvoidMap();
     function tdCost(t, d) {
-      const a = occ.get('T' + t); if (!a) return { c: 0, n: 0 };
+      const a = occ.get('T' + t); if (!a) return { c: 0, n: 0 }; const wa = WA[t];
       const ps = []; let meet = false; const ma = [];
-      for (let s = dayStart[d]; s < dayEnd[d]; s++) { const L = a[s]; if (!L.length) continue; ps.push(slotP[s]); for (const o of L) { if (meta[o].mt) meet = true; if (meta[o].ma) ma.push([slotP[s], meta[o].grade]); } }
-      let c = 0; const n = ps.length;
+      let nw = 0;
+      for (let s = dayStart[d]; s < dayEnd[d]; s++) { const L = a[s]; if (!L.length) continue; ps.push(slotP[s]); if (wa && wa.has(d + slotP[s])) nw += L.length; for (const o of L) { if (meta[o].mt) meet = true; if (meta[o].ma) ma.push([slotP[s], meta[o].grade]); } }
+      let c = nw * W.wish; const n = ps.length;
       if (n >= 6) { if (!AL.has('f6|' + t + '|' + d)) c += W.f6 * (n - 5); } else if (n === 5 && maxPeriod(d) < 7 && !meet) c += W.f5;
       let run = 1; for (let i = 1; i < n; i++) { run = (ps[i] === ps[i - 1] + 1 && ps[i - 1] !== LUNCH) ? run + 1 : 1; if (run === 3) c += W.r3; if (run >= 4 && !AL.has('r4|' + t + '|' + d)) c += W.r4; }
       for (const [p1, g1] of ma) for (const [p2, g2] of ma) if (p2 === p1 + 1 && p1 !== LUNCH && g1 !== g2) c += W.mas;

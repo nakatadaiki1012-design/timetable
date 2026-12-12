@@ -8,7 +8,7 @@
      ・各案に点数の内訳（何が良くなり、何が悪くなるか）を付ける
      ・1件も無ければ、解けない理由を出す
   ======================= */
-  const RULE_SHORT = { hp: '保健体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', mas: '音美の学年切替', f5: '5コマの日', spr: '曜日の固まり', fb: '1時間目', fb2: '1時間目2回（週4以上）', ab: '午後の偏り', r3: '3連続', bal: 'ばらつき' };
+  const RULE_SHORT = { wish: '避けたい時間', hp: '保健体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', mas: '音美の学年切替', f5: '5コマの日', spr: '曜日の固まり', fb: '1時間目', fb2: '1時間目2回（週4以上）', ab: '午後の偏り', r3: '3連続', bal: 'ばらつき' };
   const _teaName = (t) => (state.teacherCfg[t] && state.teacherCfg[t].abbr) || t;
   function _tdPeriods(P, t, d) {
     const ps = new Set(), ids = [];

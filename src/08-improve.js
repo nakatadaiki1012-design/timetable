@@ -58,11 +58,13 @@
     const clsOf = (id) => state.items[id].cls || [];
     const shareCls = (a, b) => clsOf(a).some(c => clsOf(b).includes(c));
     // 問題のあるコマ（先生のその日の4コマ以上・連続、同じ授業の同じ日）を多めに選ぶ
-    let probs = [];
+    let probs = []; const WA = wishAvoidMap();
     const refreshProbs = () => {
       const td = {}, gd = {};
       for (const id of movable) { const s = E.pos[id]; if (s < 0) continue; const d = E.slotDay[s]; for (const t of (state.items[id].teas || [])) (td[t + '|' + d] ||= []).push(id); const it = state.items[id]; (gd[it.subjKey + '|' + clsOf(id).join(',') + '|' + d] ||= []).push(id); }
       probs = []; for (const k in td) if (td[k].length >= 4) probs.push(...td[k]); for (const k in gd) if (gd[k].length > 1) probs.push(...gd[k]);
+      // 先生の「できれば避けたい時間」（個人要望の △）にあるコマも多めに選ぶ
+      for (const id of movable) { const s2 = E.pos[id]; if (s2 < 0) continue; const k2 = E.slotDay[s2] + E.slotP[s2]; if ((state.items[id].teas || []).some(t => WA[t] && WA[t].has(k2))) probs.push(id, id, id); }
     };
     refreshProbs();
     let it = 0, acc = 0, lnsTry = 0, lnsAcc = 0;
