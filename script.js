@@ -7429,16 +7429,24 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     for (const id of E.ids) if (isFixedSubjectItem(state.items[id])) E.locked[id] = true;
     const excl = new Set(opts.exclude || []); // 置かないコマ（一から組み直す時の、はじめから在庫だったコマ）
     const unplaced = () => E.ids.filter(id => E.pos[id] < 0 && !excl.has(id) && E.staticSlots(id).count > 0);
-    const startU = unplaced().length;
+    // 固定の時間が決まっているコマ（固定科目）は、ほかのコマより先に置く。在庫の数を比べる時も重く数える
+    // （数が同じなら固定科目を残してほかを置く、とならないように）
+    const isFx = (id) => isFixedSubjectItem(state.items[id]); const FXW = 100;
+    const weightU = (U) => U.reduce((a, id) => a + (isFx(id) ? FXW : 1), 0);
+    const startU = unplaced().length; const startW = weightU(unplaced());
     const snap = () => { const o = {}; for (const id of E.ids) o[id] = E.pos[id]; return o; };
-    let bestU = startU, bestC = E.cost(), bestPos = snap();
+    let bestU = startU, bestW = startW, bestC = E.cost(), bestPos = snap();
     const tabu = {}, fails = {}; let iter = 0, chainOk = 0, kicks = 0;
     while (performance.now() - t0 < budget && !stop()) {
       const U = unplaced(); if (!U.length) break;
       iter++;
       // 選ぶコマ: 何度も失敗しているコマ（どうしても入らないコマ）は選ばれにくくする。置ける枠の少ないコマを少し優先
-      let tot = 0; const w = U.map(x => { const v = 1 / Math.pow(1 + (fails[x] || 0), 2) / (1 + E.staticSlots(x).count / 31); tot += v; return v; });
-      let r = Math.random() * tot, u = U[U.length - 1]; for (let i = 0; i < U.length; i++) { r -= w[i]; if (r <= 0) { u = U[i]; break; } }
+      // 固定科目が在庫にあれば、それを先に（失敗の少ないものから）
+      const UF = U.filter(isFx).filter(x => (fails[x] || 0) < 6);
+      let u;
+      if (UF.length) u = UF.reduce((a, b) => ((fails[a] || 0) <= (fails[b] || 0) ? a : b));
+      else { let tot = 0; const w = U.map(x => { const v = 1 / Math.pow(1 + (fails[x] || 0), 2) / (1 + E.staticSlots(x).count / 31); tot += v; return v; });
+        let r = Math.random() * tot; u = U[U.length - 1]; for (let i = 0; i < U.length; i++) { r -= w[i]; if (r <= 0) { u = U[i]; break; } } }
       const res = await sugChainSearch(u, { engine: E, budgetMs: opts.chainMs ?? 80, beam: opts.beam ?? 30, maxDepth: 8, maxConflicts: 3, maxResults: 1 });
       if (res.length) {
         for (const m of res[0].moves) E.move(m.id, -1);
@@ -7460,12 +7468,12 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         for (const o of best.cf) { tabu[o + '@' + E.pos[o]] = iter + 15; tabu['x' + o] = iter + 5; E.move(o, -1); }
         E.move(u, best.s); kicks++;
       }
-      const n = unplaced().length, c = E.cost();
-      if (n < bestU || (n === bestU && c < bestC)) { bestU = n; bestC = c; bestPos = snap(); }
+      const Un = unplaced(); const n = Un.length, wn = weightU(Un), c = E.cost();
+      if (wn < bestW || (wn === bestW && c < bestC)) { bestU = n; bestW = wn; bestC = c; bestPos = snap(); }
       if (performance.now() - lastYield > 40) { onProgress({ frac: (performance.now() - t0) / budget, startU, bestU, iter }); await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); }
     }
     const changes = [];
-    if (bestU < startU) for (const id of E.ids) { const q = state.placements[id]; const to = E.toPlacement(bestPos[id]); const same = (!to && !(q && q.day)) || (to && q && q.day === to.day && q.period === to.period); if (!same) changes.push({ id, to }); }
+    if (bestW < startW) for (const id of E.ids) { const q = state.placements[id]; const to = E.toPlacement(bestPos[id]); const same = (!to && !(q && q.day)) || (to && q && q.day === to.day && q.period === to.period); if (!same) changes.push({ id, to }); }
     return { ejected0, startU, bestU, changes, iter, chainOk, kicks, ms: Math.round(performance.now() - t0), stopped: stop(), sigAfterEject };
   }
   async function ejectFillUI(opts = {}) {
