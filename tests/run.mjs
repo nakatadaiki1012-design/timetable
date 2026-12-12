@@ -701,12 +701,15 @@ await test('🔁 一から組み直す: 違反0・はじめに置いてあった
     const stock0 = Object.keys(state.items).filter(id => !state.placements[id]?.day);
     const placed0 = Object.keys(state.items).length - stock0.length;
     const fixedNonBlock = Object.keys(state.items).filter(id => isFixedSubjectItem(state.items[id]) && !/体育/.test(state.items[id].subj) && state.placements[id]?.day).map(id => id + state.placements[id].day + state.placements[id].period).join();
+    const w0 = JSON.stringify(state.settings.ruleWeights || {});
     const res = await rebuildFromScratch({ minutes: 0.2, reblock: true, fillMs: 12000 });
+    const wSame = JSON.stringify(state.settings.ruleWeights || {}) === w0;
     let v = 0, n = 0; for (const id in state.items) { const q = state.placements[id]; if (q && q.day) { n++; v += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } }
     const fx2 = Object.keys(state.items).filter(id => isFixedSubjectItem(state.items[id]) && !/体育/.test(state.items[id].subj) && state.placements[id]?.day).map(id => id + state.placements[id].day + state.placements[id].period).join();
-    return { placed0, n, v, stock0Kept: stock0.every(id => !state.placements[id]?.day), fixedSame: fx2 === fixedNonBlock, snap: state.snapshots.some(s => /組み直す前/.test(s.name)), b: res.beforeScore, a: res.afterScore };
+    return { wSame, sd: listRuleProblems().filter(p => p.kind === 'sd').length, placed0, n, v, stock0Kept: stock0.every(id => !state.placements[id]?.day), fixedSame: fx2 === fixedNonBlock, snap: state.snapshots.some(s => /組み直す前/.test(s.name)), b: res.beforeScore, a: res.afterScore };
   });
   assert(r.v === 0, '違反がある: ' + r.v);
+  assert(r.wSame, '組み直した後、ルールの重みが元に戻っていない');
   assert(r.n === r.placed0, `はじめに置いてあったコマが全部置かれていない ${r.placed0}→${r.n}`);
   assert(r.stock0Kept, 'はじめから在庫のコマが置かれた');
   assert(r.fixedSame, '固定のコマ（体育以外）が動いた');
