@@ -189,7 +189,7 @@
         document.querySelectorAll('.ps-item').forEach(x => x.classList.toggle('on', x === b));
         const pr = probs[+b.dataset.i]; const tok = (openProblemSolver._tok = (openProblemSolver._tok || 0) + 1);
         box.innerHTML = `<div class="ps-busy">🔍 「${escapeHtml(pr.label)}」を解く案を探しています…</div>`;
-        const r = await solveRuleProblem(pr, { budgetMs: window.__SUG_DEEP ? 10000 : 4000 });
+        const r = await solveRuleProblem(pr, { budgetMs: 4000 });
         if (tok !== openProblemSolver._tok) return;
         openProblemSolver._last = r;
         const causeHtml = (r.cause && (r.cause.lines.length || r.cause.whatIfKey)) ? `<div class="ps-cause"><b>数で見た原因</b>${r.cause.lines.map(l => `<div>・${escapeHtml(l)}</div>`).join('')}${r.cause.whatIfKey ? `<button class="btn secondary mini" id="ps-whatif" type="button">🔀 原因の固定コマを動かしてみる（もしも）</button>` : ''}</div>` : '';

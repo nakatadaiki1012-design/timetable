@@ -256,7 +256,6 @@
     $('#chk-room-conflict').checked = !!state.settings.roomConflict;
     $('#school-tea-maxdaily').value = state.settings.teaDefaultMaxDaily ?? '';
     $('#school-tea-maxconsec').value = state.settings.teaDefaultMaxConsec ?? '';
-    renderClassPeriodOverride();
     renderRuleScoreTable();
   }
 
@@ -327,88 +326,6 @@
     renderFixedSlotsTable();
     const def = document.getElementById('btn-rule-default');
     if (def && !def._bound) { def._bound = true; def.addEventListener('click', () => { pushHistory('ruleWeight'); state.settings.ruleWeights = {}; markDirty('ruleWeight'); renderRuleScoreTable(); flash('ルールの点数を初期値に戻しました'); }); }
-  }
-
-  function renderClassPeriodOverride() {
-    const container = $('#class-period-override-list'); if (!container) return;
-    const ov = state.settings.classPeriodOverride || {};
-    // Get all known classes for datalist
-    const allCls = uniq(Object.values(state.items).flatMap(it => it.cls || [])).sort();
-    container.innerHTML = '';
-    const entries = Object.keys(ov);
-
-    const makeRow = (cls = '', dayVals = {}) => {
-      const row = document.createElement('div');
-      row.className = 'cls-ov-row';
-      const clsInput = document.createElement('input');
-      clsInput.type = 'text'; clsInput.placeholder = '例: 3-1HR';
-      clsInput.value = cls; clsInput.className = 'sel cls-ov-cls-inp'; clsInput.style.width = '100px';
-      clsInput.list = 'dl-allcls';
-
-      const dayInputs = {};
-      const dayRow = document.createElement('div');
-      dayRow.className = 'cls-ov-days';
-      for (const d of DAYS) {
-        const lbl = document.createElement('span');
-        lbl.className = 'cls-ov-dlabel'; lbl.textContent = DAYJP[d];
-        const inp = document.createElement('input');
-        inp.type = 'number'; inp.min = '1'; inp.max = '12'; inp.placeholder = '−';
-        inp.className = 'num cls-ov-inp'; inp.style.width = '40px';
-        inp.value = dayVals[d] != null ? dayVals[d] : '';
-        dayInputs[d] = inp;
-        dayRow.appendChild(lbl); dayRow.appendChild(inp);
-      }
-      const delBtn = document.createElement('button');
-      delBtn.textContent = '✕'; delBtn.className = 'btn danger'; delBtn.style.padding = '3px 8px';
-      delBtn.title = 'この行を削除';
-      delBtn.onclick = () => {
-        const k = clsInput.value.trim();
-        if (k && state.settings.classPeriodOverride) delete state.settings.classPeriodOverride[k];
-        markDirty('school'); renderClassPeriodOverride(); rerenderAll();
-      };
-
-      const save = () => {
-        const k = clsInput.value.trim(); if (!k) return;
-        if (!state.settings.classPeriodOverride) state.settings.classPeriodOverride = {};
-        const entry = {};
-        for (const d of DAYS) {
-          const v = dayInputs[d].value.trim();
-          if (v !== '') entry[d] = clamp(parseInt(v, 10), 1, 12);
-        }
-        state.settings.classPeriodOverride[k] = entry;
-        markDirty('school'); rerenderAll();
-      };
-      clsInput.onchange = save;
-      for (const d of DAYS) dayInputs[d].onchange = save;
-
-      row.appendChild(clsInput); row.appendChild(dayRow); row.appendChild(delBtn);
-      container.appendChild(row);
-    };
-
-    // Datalist for classes
-    if (!$('#dl-allcls')) {
-      const dl = document.createElement('datalist'); dl.id = 'dl-allcls';
-      allCls.forEach(c => { const o = document.createElement('option'); o.value = c; dl.appendChild(o); });
-      document.body.appendChild(dl);
-    }
-
-    // Show example hint if empty
-    if (!entries.length) {
-      const hint = document.createElement('div');
-      hint.className = 'cls-ov-hint';
-      hint.innerHTML = '<strong>💡 使い方：</strong> 3年生だけ月曜が6限の場合、クラスに「3-1HR」、月に「6」と入力';
-      container.appendChild(hint);
-    }
-
-    for (const cls of entries) makeRow(cls, ov[cls]);
-
-    const addBtn = $('#btn-add-cls-override');
-    if (addBtn) {
-      // Clone to remove any stale listeners
-      const newBtn = addBtn.cloneNode(true);
-      addBtn.parentNode.replaceChild(newBtn, addBtn);
-      newBtn.onclick = () => { makeRow('', {}); };
-    }
   }
 
   function gatherSchoolSettings() {

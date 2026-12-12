@@ -259,38 +259,6 @@
   `;
     overlay.style.display = 'flex';
     document.getElementById('sug-popup-close-btn').onclick = () => closeSuggestionPopup();
-    // Deep toggle (🧠 深読み) - v59
-    try {
-      window.__SUG_DEEP = !!window.__SUG_DEEP;
-      const deepBtn = document.getElementById('sug-popup-deep-btn');
-      if (deepBtn) {
-        const updateDeepBtn = () => { deepBtn.textContent = window.__SUG_DEEP ? '🧠 深読み:ON' : '🧠 深読み:OFF'; deepBtn.classList.toggle('on', !!window.__SUG_DEEP); };
-        updateDeepBtn();
-        deepBtn.onclick = () => {
-          window.__SUG_DEEP = !window.__SUG_DEEP;
-          updateDeepBtn();
-          try { pack = computeSuggestionPack(id); } catch (e) { console.error('computeSuggestionPack', e); }
-          try { render(); } catch (e) { console.error('render', e); }
-        };
-      }
-    } catch (e) { console.error('deep toggle init', e); }
-
-    // LNS toggle (🧩 Large Neighborhood Search) - v60
-    try {
-      window.__SUG_LNS = !!window.__SUG_LNS;
-      const lnsBtn = document.getElementById('sug-popup-lns-btn');
-      if (lnsBtn) {
-        const updateLnsBtn = () => { lnsBtn.textContent = window.__SUG_LNS ? '🧩 LNS:ON' : '🧩 LNS:OFF'; lnsBtn.classList.toggle('on', !!window.__SUG_LNS); };
-        updateLnsBtn();
-        lnsBtn.onclick = () => {
-          window.__SUG_LNS = !window.__SUG_LNS;
-          updateLnsBtn();
-          try { pack = computeSuggestionPack(id); } catch (e) { console.error('computeSuggestionPack', e); }
-          try { render(); } catch (e) { console.error('render', e); }
-        };
-      }
-    } catch (e) { console.error('lns toggle init', e); }
-
     overlay.onclick = (e) => { if (e.target === overlay) closeSuggestionPopup(); };
     // Make popup draggable
     makeSugPopupDraggable(overlay.querySelector('#sug-popup-box'));
@@ -671,8 +639,8 @@
       try {
         pack._chainPending = true; render();
         // 全部のマスを詳しく調べる（作成画面のマスの印と同じ探し方）。おすすめの一覧には、その中の上位8案（1つの曜日は先に2案まで）を出す
-        const sum = await sugSummaryFor(id, { deep: !!window.__SUG_DEEP }); // コマを選んだ時にもう計算していれば、その結果をそのまま使う
-        const all = (await sugAllFor(id, { deep: !!window.__SUG_DEEP })) || [];
+        const sum = await sugSummaryFor(id, { deep: false }); // コマを選んだ時にもう計算していれば、その結果をそのまま使う
+        const all = (await sugAllFor(id, { deep: false })) || [];
         if (sum) { pack._summary = sum; { const have = new Set(all.map(x => movesKey(x.moves))); for (const k in sum.plans) { const sg = sum.plans[k].sug; if (!all.includes(sg) && !have.has(movesKey(sg.moves))) { all.push(sg); have.add(movesKey(sg.moves)); } } } all.sort((a, b) => (a.isBackToOrigin ? 1 : 0) - (b.isBackToOrigin ? 1 : 0) || a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta); }
         const back = all.filter(x => x.isBackToOrigin);
         // おすすめの一覧: 目的のコマの行き先（曜日・時限）ごとに、一番良い案を1つだけ。並べ方は 印 → 動かす数 → 点数、曜日が違う案を先に混ぜる

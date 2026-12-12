@@ -61,7 +61,6 @@
     // input
     const btnAddRow = safeGet('#btn-add-row');
     const btnReflect = safeGet('#btn-reflect');
-    const btnDataAnalyze = safeGet('#btn-data-analyze');
     const btnExport = safeGet('#btn-export');
     const btnImport = safeGet('#btn-import');
     const csvFile = safeGet('#csv-file');
@@ -81,7 +80,6 @@
           doReflect, '再構築する', 'キャンセル');
       } else { doReflect(); }
     };
-    if (btnDataAnalyze) btnDataAnalyze.onclick = () => showDataAnalysis();
     if (btnExport) btnExport.onclick = exportCSV;
     if (btnImport) btnImport.onclick = () => { const f = safeGet('#csv-file'); if (f) f.click(); };
     // Excelの様式: データがある時は「空の様式」か「今のデータ入り」かを選ぶ
@@ -180,32 +178,6 @@
         broadcastState();
         flash(`固定枠一括配置: 成功 ${ok}科目 / 失敗あり ${fail}科目`);
       });
-    };
-
-    // v33.0: bulk set noSameDay
-    const btnSubNoSameDay = safeGet('#btn-sub-noSameDay-all');
-    if (btnSubNoSameDay) btnSubNoSameDay.onclick = () => {
-      const cnt = Object.keys(state.subjectCfg).length;
-      if (!cnt) { flash('科目設定がありません。先にデータ登録を保存してください。'); return; }
-      showModal('同日複数：一括不可', `全${cnt}科目について「同日複数配置を不可」に設定します。`, () => {
-        pushHistory('noSameDayAll');
-        for (const k in state.subjectCfg) state.subjectCfg[k].noSameDay = true;
-        markDirty('noSameDayAll'); rerenderAll();
-        flash(`${cnt}科目に同日複数不可を設定しました`);
-      });
-    };
-
-    // v33.0: auto color by dept
-    const btnSubColorAuto = safeGet('#btn-sub-color-auto');
-    if (btnSubColorAuto) btnSubColorAuto.onclick = () => {
-      const cnt = Object.keys(state.subjectCfg).length;
-      if (!cnt) { flash('科目設定がありません。'); return; }
-      pushHistory('colorAuto');
-      for (const k in state.subjectCfg) {
-        state.subjectCfg[k].color = pickColor(k); // regenerate based on dept
-      }
-      markDirty('colorAuto'); rerenderAll();
-      flash(`${cnt}科目の色を教科別に自動設定しました`);
     };
 
     const btnTeaInferdept = safeGet('#btn-tea-inferdept');
@@ -784,11 +756,6 @@
           ev.preventDefault();
           _stockSelectAll('displayed');
         }
-      }
-      if (ev.key.toLowerCase() === 'r' && !ev.ctrlKey) {
-        ev.preventDefault();
-        const btnRepair = $('#btn-repair');
-        if (btnRepair) btnRepair.click();
       }
       if (ev.key === '?' || (ev.shiftKey && ev.key === '/')) {
         ev.preventDefault();

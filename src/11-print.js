@@ -284,7 +284,6 @@
     const labels = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];
     const stepToLabel = s => labels[clamp(s + 2, 0, labels.length - 1)];
     const cl = $('#print-cell-label'); if (cl) cl.textContent = stepToLabel(cellStep);
-    const fl = $('#print-font-label'); if (fl) fl.textContent = stepToLabel(fontStep);
     // col width step
     const colStep = clamp(Number(state.ui.printColStep || 0), -4, 8);
     const colWidths = [30, 40, 55, 70, 85, 100, 120, 140, 170, 200, 240, 280];
