@@ -19,6 +19,7 @@
 | `src/07-edit-view.js` | 作成画面（時間割・在庫・全体を見る・スマホ表示） |
 | `src/08-block.js` | 体育などのブロック配置 |
 | `src/08-deep.js` | じっくり改善 |
+| `src/08-evict.js` | この時間を空ける（出張・研修などの追い出し振替） |
 | `src/08-improve.js` | 連続・偏り改善、残りを詰める |
 | `src/08-meeting.js` | 会議の時間 |
 | `src/08-rebuild.js` | 一から組み直す |
