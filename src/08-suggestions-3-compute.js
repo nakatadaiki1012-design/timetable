@@ -301,14 +301,12 @@
 
 
   function computeSuggestionPack(id) {
-    const deep = !!(window && window.__SUG_DEEP);
     // 提案一式で共有する総時間予算。多数のpuzSearch呼び出しの合計を抑えてポップアップの固まりを防ぐ。
-    // 深読みONのときは少し長めに許容する。
     // まず収まり探索（全マスについて「押し出されたコマも全員収まる手順」を高速に読む）を走らせ、
     // 従来の探索は残りの短い時間で別案を足す役に回す。
     let fitRaw = [];
-    try { if (typeof fitSuggestions === 'function') fitRaw = fitSuggestions(id, deep ? 1500 : 500, deep ? { maxMoves: 14, nodeCap: 8000, sweeps: 2 } : {}); } catch (e) { console.error('提案計算エラー (収まり探索):', e); }
-    try { window.__PUZ_GLOBAL_DEADLINE = Date.now() + (deep ? 1200 : 300); if (typeof __puzMemo !== 'undefined') __puzMemo.clear(); } catch (e) { }
+    try { if (typeof fitSuggestions === 'function') fitRaw = fitSuggestions(id, 500, {}); } catch (e) { console.error('提案計算エラー (収まり探索):', e); }
+    try { window.__PUZ_GLOBAL_DEADLINE = Date.now() + 300; if (typeof __puzMemo !== 'undefined') __puzMemo.clear(); } catch (e) { }
     const safeCompute = (fn, label) => {
       try {
         return fn() || [];
@@ -337,7 +335,7 @@
     // 従来の「連動」「回転」探索は、収まり探索と同じ形（入替・回転・連鎖）を遅く探すだけなので通常は使わない
     // （提案を開く時間の半分以上を占めていた）。収まり探索が使えない場合だけ代わりに走らせる。
     const fitOk = typeof fitSuggestions === 'function';
-    const linkedRaw = sortByScore(filterSame([...fitRaw, ...((fitOk && !deep) ? [] : safeCompute(() => (deep && typeof computeLinkedSuggestionsDeep === 'function') ? computeLinkedSuggestionsDeep(id) : computeLinkedSuggestions(id), '連動'))]));
+    const linkedRaw = sortByScore(filterSame([...fitRaw, ...(fitOk ? [] : safeCompute(() => computeLinkedSuggestions(id), '連動'))]));
 
     // 入替: 2コマ入替 + 連動提案の1手分
     const swapRaw = sortByScore(filterSame([
@@ -345,17 +343,15 @@
     ]));
 
     // 回転: 3〜4コマの回転（全グリッド内）
-    const cycleRaw = (fitOk && !deep) ? [] : sortByScore(filterSame(safeCompute(() => (deep && typeof computeCycleSuggestionsDeep === 'function') ? computeCycleSuggestionsDeep(id) : computeCycleSuggestions(id), '回転')));
+    const cycleRaw = fitOk ? [] : sortByScore(filterSame(safeCompute(() => computeCycleSuggestions(id), '回転')));
 
     // パズル: 全体最適・先読み
     const lookaheadRaw = sortByScore(filterSame([
-      ...(deep && typeof computeDeepOptimizeSuggestions === 'function' ? safeCompute(() => computeDeepOptimizeSuggestions(id), '深読み') : []),
       ...safeCompute(() => computePuzzleSuggestions(id), 'パズル'),
       ...safeCompute(() => computeLookaheadSuggestions(id), '先読み')
     ]));
 
-    // LNS: Large Neighborhood Search（部分破壊→再配置で「全体の収まり」を改善）
-    const lnsRaw = sortByScore(filterSame(safeCompute(() => (typeof window !== 'undefined' && window.__SUG_LNS && typeof computeLNSSuggestions === 'function') ? computeLNSSuggestions(id) : [], 'LNS')));
+    const lnsRaw = [];
 
     const raw = {
       empty: filterSame(safeCompute(() => computeEmptySuggestions(id), '空き枠')),

@@ -4434,7 +4434,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     $('#chk-room-conflict').checked = !!state.settings.roomConflict;
     $('#school-tea-maxdaily').value = state.settings.teaDefaultMaxDaily ?? '';
     $('#school-tea-maxconsec').value = state.settings.teaDefaultMaxConsec ?? '';
-    renderClassPeriodOverride();
     renderRuleScoreTable();
   }
 
@@ -4505,88 +4504,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     renderFixedSlotsTable();
     const def = document.getElementById('btn-rule-default');
     if (def && !def._bound) { def._bound = true; def.addEventListener('click', () => { pushHistory('ruleWeight'); state.settings.ruleWeights = {}; markDirty('ruleWeight'); renderRuleScoreTable(); flash('ルールの点数を初期値に戻しました'); }); }
-  }
-
-  function renderClassPeriodOverride() {
-    const container = $('#class-period-override-list'); if (!container) return;
-    const ov = state.settings.classPeriodOverride || {};
-    // Get all known classes for datalist
-    const allCls = uniq(Object.values(state.items).flatMap(it => it.cls || [])).sort();
-    container.innerHTML = '';
-    const entries = Object.keys(ov);
-
-    const makeRow = (cls = '', dayVals = {}) => {
-      const row = document.createElement('div');
-      row.className = 'cls-ov-row';
-      const clsInput = document.createElement('input');
-      clsInput.type = 'text'; clsInput.placeholder = '例: 3-1HR';
-      clsInput.value = cls; clsInput.className = 'sel cls-ov-cls-inp'; clsInput.style.width = '100px';
-      clsInput.list = 'dl-allcls';
-
-      const dayInputs = {};
-      const dayRow = document.createElement('div');
-      dayRow.className = 'cls-ov-days';
-      for (const d of DAYS) {
-        const lbl = document.createElement('span');
-        lbl.className = 'cls-ov-dlabel'; lbl.textContent = DAYJP[d];
-        const inp = document.createElement('input');
-        inp.type = 'number'; inp.min = '1'; inp.max = '12'; inp.placeholder = '−';
-        inp.className = 'num cls-ov-inp'; inp.style.width = '40px';
-        inp.value = dayVals[d] != null ? dayVals[d] : '';
-        dayInputs[d] = inp;
-        dayRow.appendChild(lbl); dayRow.appendChild(inp);
-      }
-      const delBtn = document.createElement('button');
-      delBtn.textContent = '✕'; delBtn.className = 'btn danger'; delBtn.style.padding = '3px 8px';
-      delBtn.title = 'この行を削除';
-      delBtn.onclick = () => {
-        const k = clsInput.value.trim();
-        if (k && state.settings.classPeriodOverride) delete state.settings.classPeriodOverride[k];
-        markDirty('school'); renderClassPeriodOverride(); rerenderAll();
-      };
-
-      const save = () => {
-        const k = clsInput.value.trim(); if (!k) return;
-        if (!state.settings.classPeriodOverride) state.settings.classPeriodOverride = {};
-        const entry = {};
-        for (const d of DAYS) {
-          const v = dayInputs[d].value.trim();
-          if (v !== '') entry[d] = clamp(parseInt(v, 10), 1, 12);
-        }
-        state.settings.classPeriodOverride[k] = entry;
-        markDirty('school'); rerenderAll();
-      };
-      clsInput.onchange = save;
-      for (const d of DAYS) dayInputs[d].onchange = save;
-
-      row.appendChild(clsInput); row.appendChild(dayRow); row.appendChild(delBtn);
-      container.appendChild(row);
-    };
-
-    // Datalist for classes
-    if (!$('#dl-allcls')) {
-      const dl = document.createElement('datalist'); dl.id = 'dl-allcls';
-      allCls.forEach(c => { const o = document.createElement('option'); o.value = c; dl.appendChild(o); });
-      document.body.appendChild(dl);
-    }
-
-    // Show example hint if empty
-    if (!entries.length) {
-      const hint = document.createElement('div');
-      hint.className = 'cls-ov-hint';
-      hint.innerHTML = '<strong>💡 使い方：</strong> 3年生だけ月曜が6限の場合、クラスに「3-1HR」、月に「6」と入力';
-      container.appendChild(hint);
-    }
-
-    for (const cls of entries) makeRow(cls, ov[cls]);
-
-    const addBtn = $('#btn-add-cls-override');
-    if (addBtn) {
-      // Clone to remove any stale listeners
-      const newBtn = addBtn.cloneNode(true);
-      addBtn.parentNode.replaceChild(newBtn, addBtn);
-      newBtn.onclick = () => { makeRow('', {}); };
-    }
   }
 
   function gatherSchoolSettings() {
@@ -6099,18 +6016,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       if (state.ui.viewMode === 'teacher') { /* not needed */ }
       for (const t of it.teas) {
         if (isUnavailableForTeacher(t, day, p)) msgs.push(`教員不可:${t}(${DAYJP[day]}${p})`);
-      }
-    }
-    // daily same subject ban (if enabled)
-    if (state.settings?.noSameSubjectPerDay) {
-      for (const c of it.cls) {
-        const maxP = maxPeriod(plc.day);
-        let cnt = 0;
-        for (let pp = 1; pp <= maxP; pp++) {
-          const ids = (idx.cls?.[c]?.[plc.day]?.[pp] || []);
-          ids.forEach(x => { if (x !== id && state.items[x]?.subjKey === it.subjKey) cnt++; });
-        }
-        if (cnt) msgs.push(`同日同科目:${c}`);
       }
     }
     return uniq(msgs).slice(0, 6).join(' / ');
@@ -7937,7 +7842,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         document.querySelectorAll('.ps-item').forEach(x => x.classList.toggle('on', x === b));
         const pr = probs[+b.dataset.i]; const tok = (openProblemSolver._tok = (openProblemSolver._tok || 0) + 1);
         box.innerHTML = `<div class="ps-busy">🔍 「${escapeHtml(pr.label)}」を解く案を探しています…</div>`;
-        const r = await solveRuleProblem(pr, { budgetMs: window.__SUG_DEEP ? 10000 : 4000 });
+        const r = await solveRuleProblem(pr, { budgetMs: 4000 });
         if (tok !== openProblemSolver._tok) return;
         openProblemSolver._last = r;
         const causeHtml = (r.cause && (r.cause.lines.length || r.cause.whatIfKey)) ? `<div class="ps-cause"><b>数で見た原因</b>${r.cause.lines.map(l => `<div>・${escapeHtml(l)}</div>`).join('')}${r.cause.whatIfKey ? `<button class="btn secondary mini" id="ps-whatif" type="button">🔀 原因の固定コマを動かしてみる（もしも）</button>` : ''}</div>` : '';
@@ -9705,38 +9610,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   `;
     overlay.style.display = 'flex';
     document.getElementById('sug-popup-close-btn').onclick = () => closeSuggestionPopup();
-    // Deep toggle (🧠 深読み) - v59
-    try {
-      window.__SUG_DEEP = !!window.__SUG_DEEP;
-      const deepBtn = document.getElementById('sug-popup-deep-btn');
-      if (deepBtn) {
-        const updateDeepBtn = () => { deepBtn.textContent = window.__SUG_DEEP ? '🧠 深読み:ON' : '🧠 深読み:OFF'; deepBtn.classList.toggle('on', !!window.__SUG_DEEP); };
-        updateDeepBtn();
-        deepBtn.onclick = () => {
-          window.__SUG_DEEP = !window.__SUG_DEEP;
-          updateDeepBtn();
-          try { pack = computeSuggestionPack(id); } catch (e) { console.error('computeSuggestionPack', e); }
-          try { render(); } catch (e) { console.error('render', e); }
-        };
-      }
-    } catch (e) { console.error('deep toggle init', e); }
-
-    // LNS toggle (🧩 Large Neighborhood Search) - v60
-    try {
-      window.__SUG_LNS = !!window.__SUG_LNS;
-      const lnsBtn = document.getElementById('sug-popup-lns-btn');
-      if (lnsBtn) {
-        const updateLnsBtn = () => { lnsBtn.textContent = window.__SUG_LNS ? '🧩 LNS:ON' : '🧩 LNS:OFF'; lnsBtn.classList.toggle('on', !!window.__SUG_LNS); };
-        updateLnsBtn();
-        lnsBtn.onclick = () => {
-          window.__SUG_LNS = !window.__SUG_LNS;
-          updateLnsBtn();
-          try { pack = computeSuggestionPack(id); } catch (e) { console.error('computeSuggestionPack', e); }
-          try { render(); } catch (e) { console.error('render', e); }
-        };
-      }
-    } catch (e) { console.error('lns toggle init', e); }
-
     overlay.onclick = (e) => { if (e.target === overlay) closeSuggestionPopup(); };
     // Make popup draggable
     makeSugPopupDraggable(overlay.querySelector('#sug-popup-box'));
@@ -10117,8 +9990,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       try {
         pack._chainPending = true; render();
         // 全部のマスを詳しく調べる（作成画面のマスの印と同じ探し方）。おすすめの一覧には、その中の上位8案（1つの曜日は先に2案まで）を出す
-        const sum = await sugSummaryFor(id, { deep: !!window.__SUG_DEEP }); // コマを選んだ時にもう計算していれば、その結果をそのまま使う
-        const all = (await sugAllFor(id, { deep: !!window.__SUG_DEEP })) || [];
+        const sum = await sugSummaryFor(id, { deep: false }); // コマを選んだ時にもう計算していれば、その結果をそのまま使う
+        const all = (await sugAllFor(id, { deep: false })) || [];
         if (sum) { pack._summary = sum; { const have = new Set(all.map(x => movesKey(x.moves))); for (const k in sum.plans) { const sg = sum.plans[k].sug; if (!all.includes(sg) && !have.has(movesKey(sg.moves))) { all.push(sg); have.add(movesKey(sg.moves)); } } } all.sort((a, b) => (a.isBackToOrigin ? 1 : 0) - (b.isBackToOrigin ? 1 : 0) || a.grade.rank - b.grade.rank || a.moveCount - b.moveCount || a.grade.delta - b.grade.delta); }
         const back = all.filter(x => x.isBackToOrigin);
         // おすすめの一覧: 目的のコマの行き先（曜日・時限）ごとに、一番良い案を1つだけ。並べ方は 印 → 動かす数 → 点数、曜日が違う案を先に混ぜる
@@ -10678,14 +10551,12 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
 
 
   function computeSuggestionPack(id) {
-    const deep = !!(window && window.__SUG_DEEP);
     // 提案一式で共有する総時間予算。多数のpuzSearch呼び出しの合計を抑えてポップアップの固まりを防ぐ。
-    // 深読みONのときは少し長めに許容する。
     // まず収まり探索（全マスについて「押し出されたコマも全員収まる手順」を高速に読む）を走らせ、
     // 従来の探索は残りの短い時間で別案を足す役に回す。
     let fitRaw = [];
-    try { if (typeof fitSuggestions === 'function') fitRaw = fitSuggestions(id, deep ? 1500 : 500, deep ? { maxMoves: 14, nodeCap: 8000, sweeps: 2 } : {}); } catch (e) { console.error('提案計算エラー (収まり探索):', e); }
-    try { window.__PUZ_GLOBAL_DEADLINE = Date.now() + (deep ? 1200 : 300); if (typeof __puzMemo !== 'undefined') __puzMemo.clear(); } catch (e) { }
+    try { if (typeof fitSuggestions === 'function') fitRaw = fitSuggestions(id, 500, {}); } catch (e) { console.error('提案計算エラー (収まり探索):', e); }
+    try { window.__PUZ_GLOBAL_DEADLINE = Date.now() + 300; if (typeof __puzMemo !== 'undefined') __puzMemo.clear(); } catch (e) { }
     const safeCompute = (fn, label) => {
       try {
         return fn() || [];
@@ -10714,7 +10585,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     // 従来の「連動」「回転」探索は、収まり探索と同じ形（入替・回転・連鎖）を遅く探すだけなので通常は使わない
     // （提案を開く時間の半分以上を占めていた）。収まり探索が使えない場合だけ代わりに走らせる。
     const fitOk = typeof fitSuggestions === 'function';
-    const linkedRaw = sortByScore(filterSame([...fitRaw, ...((fitOk && !deep) ? [] : safeCompute(() => (deep && typeof computeLinkedSuggestionsDeep === 'function') ? computeLinkedSuggestionsDeep(id) : computeLinkedSuggestions(id), '連動'))]));
+    const linkedRaw = sortByScore(filterSame([...fitRaw, ...(fitOk ? [] : safeCompute(() => computeLinkedSuggestions(id), '連動'))]));
 
     // 入替: 2コマ入替 + 連動提案の1手分
     const swapRaw = sortByScore(filterSame([
@@ -10722,17 +10593,15 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     ]));
 
     // 回転: 3〜4コマの回転（全グリッド内）
-    const cycleRaw = (fitOk && !deep) ? [] : sortByScore(filterSame(safeCompute(() => (deep && typeof computeCycleSuggestionsDeep === 'function') ? computeCycleSuggestionsDeep(id) : computeCycleSuggestions(id), '回転')));
+    const cycleRaw = fitOk ? [] : sortByScore(filterSame(safeCompute(() => computeCycleSuggestions(id), '回転')));
 
     // パズル: 全体最適・先読み
     const lookaheadRaw = sortByScore(filterSame([
-      ...(deep && typeof computeDeepOptimizeSuggestions === 'function' ? safeCompute(() => computeDeepOptimizeSuggestions(id), '深読み') : []),
       ...safeCompute(() => computePuzzleSuggestions(id), 'パズル'),
       ...safeCompute(() => computeLookaheadSuggestions(id), '先読み')
     ]));
 
-    // LNS: Large Neighborhood Search（部分破壊→再配置で「全体の収まり」を改善）
-    const lnsRaw = sortByScore(filterSame(safeCompute(() => (typeof window !== 'undefined' && window.__SUG_LNS && typeof computeLNSSuggestions === 'function') ? computeLNSSuggestions(id) : [], 'LNS')));
+    const lnsRaw = [];
 
     const raw = {
       empty: filterSame(safeCompute(() => computeEmptySuggestions(id), '空き枠')),
@@ -15170,7 +15039,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const labels = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];
     const stepToLabel = s => labels[clamp(s + 2, 0, labels.length - 1)];
     const cl = $('#print-cell-label'); if (cl) cl.textContent = stepToLabel(cellStep);
-    const fl = $('#print-font-label'); if (fl) fl.textContent = stepToLabel(fontStep);
     // col width step
     const colStep = clamp(Number(state.ui.printColStep || 0), -4, 8);
     const colWidths = [30, 40, 55, 70, 85, 100, 120, 140, 170, 200, 240, 280];
@@ -17106,136 +16974,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     }
   }
 
-  /* v33.0: データ登録不備分析 */
-  function analyzeRawData() {
-    const issues = [];
-    const rows = state.rawRows || [];
-
-    if (!rows.length) {
-      return [{ level: 'info', title: 'データがありません', detail: 'データ登録タブで行を追加してください。' }];
-    }
-
-    // 1. コマ数が多すぎる行
-    for (const r of rows) {
-      const cnt = parseInt(r.count || 1, 10) || 1;
-      const subj = (r.subj || '').trim();
-      const cls = (r.cls || '').trim();
-      if (cnt > 10) {
-        issues.push({ level: 'warn', title: `「${subj}」(${cls}) コマ数が${cnt}と非常に多い`, detail: '週あたり10コマ超は通常あり得ません。入力ミスの可能性があります。' });
-      } else if (cnt > 6) {
-        issues.push({ level: 'info', title: `「${subj}」(${cls}) コマ数が${cnt}コマ`, detail: '週6コマ超は多めです。確認をお勧めします。' });
-      }
-    }
-
-    // 2. 教員名が似ている（1文字以内の差）→ 同一人物の入力ミスの可能性
-    const teaNames = [...new Set(rows.flatMap(r => splitList(r.tea)))].filter(Boolean);
-    const simGroups = new Set();
-    for (let i = 0; i < teaNames.length; i++) {
-      for (let j = i + 1; j < teaNames.length; j++) {
-        const a = teaNames[i], b = teaNames[j];
-        if (Math.abs(a.length - b.length) <= 1 && levenshtein(a, b) <= 1 && a.length >= 2) {
-          const key = [a, b].sort().join('|');
-          if (!simGroups.has(key)) {
-            simGroups.add(key);
-            issues.push({ level: 'warn', title: `教員名が類似: 「${a}」と「${b}」`, detail: '同一人物の入力ミスの可能性があります。どちらかに統一してください。' });
-          }
-        }
-      }
-    }
-
-    // 3. 科目名が似ている
-    const subjNames = [...new Set(rows.map(r => (r.subj || '').trim()))].filter(Boolean);
-    for (let i = 0; i < subjNames.length; i++) {
-      for (let j = i + 1; j < subjNames.length; j++) {
-        const a = subjNames[i], b = subjNames[j];
-        if (Math.abs(a.length - b.length) <= 1 && levenshtein(a, b) === 1 && a.length >= 3) {
-          const key = [a, b].sort().join('|');
-          issues.push({ level: 'info', title: `科目名が類似: 「${a}」と「${b}」`, detail: '同じ科目の入力ゆれの可能性があります。' });
-        }
-      }
-    }
-
-    // 4. 同一クラス+科目の合計コマが多すぎる
-    const csCount = {}; // 'cls|subj' -> total
-    for (const r of rows) {
-      const cnt = parseInt(r.count || 1, 10) || 1;
-      for (const c of splitList(r.cls)) {
-        const k = `${c}|${(r.subj || '').trim()}`;
-        csCount[k] = (csCount[k] || 0) + cnt;
-      }
-    }
-    const totalSlots = DAYS.reduce((s, d) => s + maxPeriod(d), 0);
-    for (const [k, cnt] of Object.entries(csCount)) {
-      const [cls, subj] = k.split('|');
-      if (cnt > totalSlots * 0.4) {
-        issues.push({ level: 'warn', title: `「${subj}」(${cls}) 週${cnt}コマ`, detail: `全スロット(${totalSlots})の40%超です。配置可能性を確認してください。` });
-      }
-    }
-
-    // 5. 教員が未設定の行
-    const noTea = rows.filter(r => (r.subj || '').trim() && !(r.tea || '').trim());
-    if (noTea.length) {
-      issues.push({ level: 'info', title: `教員未設定の行が${noTea.length}件あります`, detail: noTea.slice(0, 3).map(r => `「${(r.subj || '').trim()}」(${(r.cls || '').trim()})`).join('、') + (noTea.length > 3 ? `…` : '') });
-    }
-
-    // 6. クラスが未設定の行
-    const noCls = rows.filter(r => (r.subj || '').trim() && !(r.cls || '').trim());
-    if (noCls.length) {
-      issues.push({ level: 'warn', title: `クラス未設定の行が${noCls.length}件あります`, detail: noCls.slice(0, 3).map(r => `「${(r.subj || '').trim()}」`).join('、') + (noCls.length > 3 ? '…' : '') });
-    }
-
-    // 7. 同一教員が異なる教科で登録されている（参考情報）
-    const teaDeptMap = {};
-    for (const r of rows) {
-      const dept = (r.dept || '').trim();
-      if (!dept) continue;
-      for (const t of splitList(r.tea)) {
-        if (!teaDeptMap[t]) teaDeptMap[t] = new Set();
-        teaDeptMap[t].add(dept);
-      }
-    }
-    for (const [t, depts] of Object.entries(teaDeptMap)) {
-      if (depts.size >= 3) {
-        issues.push({ level: 'info', title: `教員「${t}」が${depts.size}教科を担当`, detail: [...depts].join('、') });
-      }
-    }
-
-    // 8. 合計コマ数の確認
-    const totalItems = rows.reduce((s, r) => s + (parseInt(r.count || 1, 10) || 1), 0);
-    const allSlots = Object.keys(state.items).length || totalItems;
-    if (totalItems > totalSlots * Object.keys(csCount).length / 5 && totalItems > 50) {
-      issues.push({ level: 'info', title: `合計コマ数: ${totalItems}件`, detail: `配置スロット合計:${totalSlots}。クラス数によっては配置困難になる場合があります。` });
-    }
-
-    return issues;
-  }
-
-  // Simple Levenshtein for short strings
-  function levenshtein(a, b) {
-    if (!a.length) return b.length; if (!b.length) return a.length;
-    const m = a.length, n = b.length;
-    const dp = Array.from({ length: m + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => i ? j ? 0 : i : j));
-    for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
-    return dp[m][n];
-  }
-
-  function showDataAnalysis() {
-    const issues = analyzeRawData();
-    if (!issues.length) {
-      showModalHTML('✅ データ分析：問題なし', '<div class="muted small" style="margin:8px 0">検出できる問題はありませんでした。</div>', null, '閉じる', '閉じる');
-      return;
-    }
-    const icon = { warn: '⚠️', info: 'ℹ️', err: '🚨' };
-    const html = `<div class="data-issue-wrap">${issues.map(i => `
-    <div class="data-issue-item ${i.level}">
-      <div class="di-icon">${icon[i.level] || 'ℹ️'}</div>
-      <div class="di-text"><strong>${escapeHtml(i.title)}</strong>${i.detail ? `<div class="di-detail">${escapeHtml(i.detail)}</div>` : ''}</div>
-    </div>`).join('')}
-    <div class="muted small" style="margin-top:8px">${issues.length}件の指摘事項</div>
-  </div>`;
-    showModalHTML(`🔍 データ分析（${issues.length}件）`, html, null, '閉じる', '閉じる');
-  }
-
   /* v33.0: Show fix suggestion for a specific analysis issue */
   function showIssueFixSuggestion(iss) {
     try {
@@ -17799,7 +17537,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     // input
     const btnAddRow = safeGet('#btn-add-row');
     const btnReflect = safeGet('#btn-reflect');
-    const btnDataAnalyze = safeGet('#btn-data-analyze');
     const btnExport = safeGet('#btn-export');
     const btnImport = safeGet('#btn-import');
     const csvFile = safeGet('#csv-file');
@@ -17819,7 +17556,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           doReflect, '再構築する', 'キャンセル');
       } else { doReflect(); }
     };
-    if (btnDataAnalyze) btnDataAnalyze.onclick = () => showDataAnalysis();
     if (btnExport) btnExport.onclick = exportCSV;
     if (btnImport) btnImport.onclick = () => { const f = safeGet('#csv-file'); if (f) f.click(); };
     // Excelの様式: データがある時は「空の様式」か「今のデータ入り」かを選ぶ
@@ -17918,32 +17654,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         broadcastState();
         flash(`固定枠一括配置: 成功 ${ok}科目 / 失敗あり ${fail}科目`);
       });
-    };
-
-    // v33.0: bulk set noSameDay
-    const btnSubNoSameDay = safeGet('#btn-sub-noSameDay-all');
-    if (btnSubNoSameDay) btnSubNoSameDay.onclick = () => {
-      const cnt = Object.keys(state.subjectCfg).length;
-      if (!cnt) { flash('科目設定がありません。先にデータ登録を保存してください。'); return; }
-      showModal('同日複数：一括不可', `全${cnt}科目について「同日複数配置を不可」に設定します。`, () => {
-        pushHistory('noSameDayAll');
-        for (const k in state.subjectCfg) state.subjectCfg[k].noSameDay = true;
-        markDirty('noSameDayAll'); rerenderAll();
-        flash(`${cnt}科目に同日複数不可を設定しました`);
-      });
-    };
-
-    // v33.0: auto color by dept
-    const btnSubColorAuto = safeGet('#btn-sub-color-auto');
-    if (btnSubColorAuto) btnSubColorAuto.onclick = () => {
-      const cnt = Object.keys(state.subjectCfg).length;
-      if (!cnt) { flash('科目設定がありません。'); return; }
-      pushHistory('colorAuto');
-      for (const k in state.subjectCfg) {
-        state.subjectCfg[k].color = pickColor(k); // regenerate based on dept
-      }
-      markDirty('colorAuto'); rerenderAll();
-      flash(`${cnt}科目の色を教科別に自動設定しました`);
     };
 
     const btnTeaInferdept = safeGet('#btn-tea-inferdept');
@@ -18522,11 +18232,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           ev.preventDefault();
           _stockSelectAll('displayed');
         }
-      }
-      if (ev.key.toLowerCase() === 'r' && !ev.ctrlKey) {
-        ev.preventDefault();
-        const btnRepair = $('#btn-repair');
-        if (btnRepair) btnRepair.click();
       }
       if (ev.key === '?' || (ev.shiftKey && ev.key === '/')) {
         ev.preventDefault();

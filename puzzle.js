@@ -81,18 +81,6 @@ function puzBlockerIdsFromIdx(it, id, day, period, idx) {
   return out;
 }
 
-function puzEvalMove(moves, mid) {
-  return puzWithTempMoves(moves, () => {
-    const it = state.items[mid];
-    if (!it) return { mid, blocks: ['不明'], warns: [], blockers: [] };
-    const idx = buildIndex();
-    const m = moves.find(x => x.id === mid);
-    const v = validatePlacement(mid, m.day, m.period, 'safe', null) || { blocks: ['不明'], warns: [] };
-    const blockers = puzBlockerIdsFromIdx(it, mid, m.day, m.period, idx);
-    return { mid, blocks: (v.blocks || []), warns: (v.warns || []), blockers };
-  });
-}
-
 // 1ノード分の全移動を一度の仮適用・一度の索引構築で評価する（従来は移動ごとに索引を作り直していた）
 function puzEvalAll(moves) {
   return puzWithTempMoves(moves, () => {

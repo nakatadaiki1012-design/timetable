@@ -944,18 +944,6 @@
         if (isUnavailableForTeacher(t, day, p)) msgs.push(`教員不可:${t}(${DAYJP[day]}${p})`);
       }
     }
-    // daily same subject ban (if enabled)
-    if (state.settings?.noSameSubjectPerDay) {
-      for (const c of it.cls) {
-        const maxP = maxPeriod(plc.day);
-        let cnt = 0;
-        for (let pp = 1; pp <= maxP; pp++) {
-          const ids = (idx.cls?.[c]?.[plc.day]?.[pp] || []);
-          ids.forEach(x => { if (x !== id && state.items[x]?.subjKey === it.subjKey) cnt++; });
-        }
-        if (cnt) msgs.push(`同日同科目:${c}`);
-      }
-    }
     return uniq(msgs).slice(0, 6).join(' / ');
   }
 
