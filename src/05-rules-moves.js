@@ -1097,6 +1097,7 @@
      ※ 重なり・禁則などの「違反」はここでは数えない（違反は別に 0 を守る）
   ======================= */
   const RULE_DEFS = [
+    { key: 'un', w: 1000, name: '置けていないコマ（在庫に残っている）', note: '1コマを1件。「置かないコマ」の印のコマ（参観など）は数えない' },
     { key: 'hp', w: 500, name: '保健と体育が同じクラスで続く', note: '昼休みをはさむならOK' },
     { key: 'sd', w: 300, name: '同じ授業がクラスで同じ日に2回', note: '2回目から1件' },
     { key: 'f6', w: 300, name: '先生の1日6コマ以上', note: '5コマを超えた分。会議も授業と同じに数える' },
@@ -1138,7 +1139,7 @@
     const cnt = {}; for (const r of RULE_DEFS) cnt[r.key] = 0;
     const td = {}, meetDay = {}, ma = {}, g = {}, hg = {}; const WA = wishAvoidMap();
     for (const id in IT) {
-      const p = placements[id]; if (!p || !p.day) continue;
+      const p = placements[id]; if (!p || !p.day) { if (!IT[id].keepStock) cnt.un++; continue; }
       const it = IT[id]; const span = it.span || 1;
       const mt = isMeetingItem(it), isMA = !mt && /音楽|美術|^音|^美/.test(it.subj || '');
       for (const t of (it.teas || [])) {

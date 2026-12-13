@@ -182,7 +182,7 @@ await test('ルールの点数: 好ましくない所を数え、学校設定で
   // 学校設定の表で重みを変える
   await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(400);
   const rows = await pg.$$eval('#rule-score-table input[data-rule]', els => els.length);
-  assert(rows === await pg.evaluate(() => RULE_DEFS.length) && rows === 14, '点数表の行が足りない: ' + rows);
+  assert(rows === await pg.evaluate(() => RULE_DEFS.length) && rows === 15, '点数表の行が足りない: ' + rows);
   const t0 = await pg.evaluate(() => ruleScore());
   const k = Object.entries(r.base.rules).find(([, v]) => v.count > 0)[0];
   await pg.fill(`#rule-score-table input[data-rule="${k}"]`, '0'); await pg.dispatchEvent(`#rule-score-table input[data-rule="${k}"]`, 'change'); await pg.waitForTimeout(300);
@@ -1832,6 +1832,26 @@ await test('残りを詰める: 減らなくなるまで自動でくり返し、
   assert(r.rounds >= 1 && r.best < r.first && r.v === 0, '詰め方がおかしい: ' + JSON.stringify(r));
   assert(r.kinds.length === Math.min(6, r.nLeft) && r.texts.every(t => t.length > 5), '理由が出ない: ' + JSON.stringify(r));
   assert(r.st && r.st[0] === 'static' && /行事/.test(r.st[1]), '置ける時間が無い理由が違う: ' + JSON.stringify(r.st));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
+await test('置けていないコマを点数に入れる: 在庫1コマ＝1000点（「置かないコマ」の印のコマは数えない）、提案の土台も同じ、比べる表に注意が出る', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const stock = Object.keys(state.items).filter(id => !state.placements[id]?.day);
+    const a = ruleScore(state.placements, true); const ea = createSugEngine().cost();
+    state.items[stock[0]].keepStock = true; invalidateIndex();
+    const b = ruleScore(state.placements, true); const eb = createSugEngine().cost();
+    const P2 = { ...state.placements }; const placed = Object.keys(P2).find(id => P2[id] && P2[id].day); P2[placed] = null;
+    const c = ruleScore(P2, true); const cmp = compareVersionsHTML([{ name: '今', placements: state.placements }, { name: '1コマ少ない', placements: P2 }]).html;
+    return { n: stock.length, ua: a.rules.un.count, ub: b.rules.un.count, pa: a.rules.un.points, same: Math.abs(ea - a.total) < 1 && Math.abs(eb - b.total) < 1, diff: c.total - b.total, warn: /置けていないコマ/.test(cmp) };
+  });
+  assert(r.ua === r.n && r.pa === r.n * 1000, '在庫の数を数えていない: ' + JSON.stringify(r));
+  assert(r.ub === r.n - 1, '「置かないコマ」の印のコマを数えている: ' + JSON.stringify(r));
+  assert(r.same, '提案の土台の点数と合わない');
+  assert(r.diff >= 1000 - 400, '1コマ外すと点数が悪くならない: ' + r.diff);
+  assert(r.warn, '比べる表に注意が出ない');
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });

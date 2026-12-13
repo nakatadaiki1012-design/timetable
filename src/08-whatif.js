@@ -6,7 +6,7 @@
      ・もしも: 固定科目のグループ（体育ブロックなど）や会議を、別の時間へ移した版を、今の時間割を壊さずに裏で組み直す
        （移す → ぶつかった授業を押し出し連鎖で入れ直す → じっくり改善を指定の時間）。今の版と比べ、良ければ「この版にする」
   ======================= */
-  const COMPARE_RULES = ['r4', 'r3', 'f5', 'spd', 'fb', 'fb2', 'ab', 'spr', 'sd', 'hp', 'mas', 'f6'];
+  const COMPARE_RULES = ['un', 'r4', 'r3', 'f5', 'spd', 'fb', 'fb2', 'ab', 'spr', 'sd', 'hp', 'mas', 'f6'];
   function compareVersionsHTML(versions) {
     const sc = versions.map(v => ruleScore(v.placements, true));
     const head = `<tr><th>ルール</th>${versions.map(v => `<th>${escapeHtml(v.name)}</th>`).join('')}</tr>`;
@@ -14,7 +14,9 @@
     const rows = COMPARE_RULES.map(k => { const def = RULE_DEFS.find(r => r.key === k); return `<tr><td>${escapeHtml(RULE_SHORT[k] || (def && def.name) || k)}</td>${sc.map((s, i) => cell(s.rules[k].count, sc[0].rules[k].count, i)).join('')}</tr>`; }).join('');
     const placed = versions.map(v => Object.values(v.placements).filter(q => q && q.day).length);
     const tot = `<tr class="cmp-total"><td>合計点</td>${sc.map((s, i) => cell(s.total, sc[0].total, i)).join('')}</tr><tr><td>置いたコマ</td>${placed.map((n, i) => cell(n, placed[0], i).replace(/cmp-good|cmp-bad/, n > placed[0] ? 'cmp-good' : 'cmp-bad')).join('')}</tr>`;
-    return { html: `<table class="rule-table cmp-table"><thead>${head}</thead><tbody>${rows}${tot}</tbody></table>`, scores: sc };
+    const unN = sc.map(x => (x.rules.un || {}).count || 0); const W = ruleWeights().un;
+    const warn = unN.some(n => n > 0) ? `<div class="cmp-warn">⚠ 置けていないコマ（在庫）がある版は、1コマ ${W}点として合計に入れています（${versions.map((v, i) => `${escapeHtml(v.name)}：${unN[i]}コマ`).join('、')}）。</div>` : '';
+    return { html: `${warn}<table class="rule-table cmp-table"><thead>${head}</thead><tbody>${rows}${tot}</tbody></table>`, scores: sc };
   }
   function openVersionCompare() {
     const snaps = state.snapshots || [];
