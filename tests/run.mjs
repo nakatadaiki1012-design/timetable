@@ -1790,6 +1790,28 @@ await test('学年・クラスごとの時限数: 学校設定の表で学年に
   await pg.close2();
 });
 
+await test('出勤可能指定モード: 同じ出勤日を「出勤不可」と「出勤可能指定」のどちらで入れても、ルールの点数・提案の土台の点数が同じ', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const days = DAYS.filter(d => maxPeriod(d) > 0);
+    // 授業の多い先生3人を、ある曜日（授業の無い曜日があればそこ）を1日出勤不可にする
+    const cnt = {}; for (const id in state.items) { const q = state.placements[id]; if (!q || !q.day) continue; for (const t of state.items[id].teas || []) { cnt[t] = cnt[t] || {}; cnt[t][q.day] = (cnt[t][q.day] || 0) + 1; } }
+    const teas = Object.keys(cnt).sort((a, b) => Object.values(cnt[b]).reduce((x, y) => x + y, 0) - Object.values(cnt[a]).reduce((x, y) => x + y, 0)).slice(0, 3);
+    const off = {}; for (const t of teas) off[t] = days.find(d => !cnt[t][d]) || days[days.length - 1];
+    const keep = JSON.parse(JSON.stringify(state.teacherCfg));
+    for (const t of teas) { const c = state.teacherCfg[t]; c.allowedMode = false; c.allowedSlots = {}; c.unavailable = { [off[t]]: Array.from({ length: maxPeriod(off[t]) }, (_, i) => i + 1) }; }
+    invalidateIndex(); const a = ruleScore(state.placements, true); const ea = createSugEngine().cost();
+    for (const t of teas) { const c = state.teacherCfg[t]; c.unavailable = {}; c.allowedMode = true; c.allowedSlots = {}; for (const d of days) if (d !== off[t]) c.allowedSlots[d] = Array.from({ length: maxPeriod(d) }, (_, i) => i + 1); }
+    invalidateIndex(); const b = ruleScore(state.placements, true); const eb = createSugEngine().cost();
+    state.teacherCfg = keep; invalidateIndex();
+    return { a: a.total, b: b.total, ea: Math.round(ea), eb: Math.round(eb), spdA: a.rules.spd.count, spdB: b.rules.spd.count, balA: a.rules.bal.count, balB: b.rules.bal.count };
+  });
+  assert(r.a === r.b && r.spdA === r.spdB && r.balA === r.balB, 'ルールの点数が違う: ' + JSON.stringify(r));
+  assert(r.ea === r.eb, '提案の土台の点数が違う: ' + JSON.stringify(r));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

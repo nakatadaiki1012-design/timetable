@@ -303,6 +303,12 @@
   // 「置かないコマ」の印（参観など。.ide を読み込んだ時に置かれていなかったコマに付く。在庫の右クリックで付け外し）
   // 一から組み直す・残りを詰める は、この印のコマを置かない
   function isKeepStock(id) { return !!(state.items[id] && state.items[id].keepStock); }
+  // 先生の出勤できる曜日（1時間でも置ける時間がある曜日）。置ける・置けないの判定（isUnavailableForTeacher）と同じ考えで決める
+  // （出勤不可で入れても、出勤可能指定モードで入れても同じになる）。1日も無ければ全部の曜日
+  function teacherWorkDays(t, days) {
+    const ds = days.filter(d => { for (let p = 1; p <= maxPeriod(d); p++) if (!isUnavailableForTeacher(t, d, p)) return true; return false; });
+    return ds.length ? ds : days;
+  }
   function isUnavailableForTeacher(tea, day, period) {
     const tcfg = state.teacherCfg[tea] || {};
     // v43: allowedMode — only listed slots are allowed; everything else is unavailable
@@ -1163,8 +1169,7 @@
     for (const k in ma) { const a = ma[k]; for (const [p1, g1] of a) for (const [p2, g2] of a) if (p2 === p1 + 1 && p1 !== LUNCH && g1 !== g2) cnt.mas++; }
     let bal = 0;
     for (const t in perT) {
-      const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {};
-      let ds = days.filter(d => (un[d] || []).length < maxPeriod(d)); if (!ds.length) ds = days;
+      const ds = teacherWorkDays(t, days);
       if (ds.length < 2) continue;
       const xs = ds.map(d => perT[t][d] || 0); const tot = xs.reduce((a, b) => a + b, 0); if (tot < 5) continue;
       const m = tot / ds.length; let v = 0; for (const x of xs) v += (x - m) * (x - m); bal += v;

@@ -22,7 +22,6 @@
     const teachers = [...new Set(Object.values(IT).flatMap(it => it.teas || []))].sort((a, b) => a.localeCompare(b, 'ja'));
     const rowsT = [[_ckHead('先生'), ...cols.map(([d, p]) => _ckHead(DAYJP[d] + p)), ...['コマ', '4連続', '3連続', '5コマの日', '6コマの日', '曜日差', 'ヒート点'].map(_ckHead)]];
     for (const t of teachers) {
-      const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {};
       const cell = {}; const cnt = { n: 0, r4: 0, r3: 0, f5: 0, f6: 0 }; const perDay = {};
       for (const d of days) {
         const { ps, ids } = _tdPeriods(P, t, d); perDay[d] = ps.length; cnt.n += ps.length;
@@ -39,11 +38,11 @@
           if (len >= 4) cnt.r4 += ok ? 0 : len - 3; cnt.r3++;
           for (let p = a; p <= b; p++) { const c = len >= 4 ? (ok ? CK.ok : CK.r4) : CK.r3; const pr = len >= 4 ? 5 : 4; if (cell[d + p].pri < pr) { cell[d + p] = { ...cell[d + p], color: c, pri: pr, text: cell[d + p].text + (ok ? '（許容）' : '') }; } } }
       }
-      const av = days.filter(d => (un[d] || []).length < maxPeriod(d)); const xs = (av.length ? av : days).map(d => perDay[d] || 0);
+      const xs = teacherWorkDays(t, days).map(d => perDay[d] || 0);
       const spd = Math.max(0, Math.max(...xs) - Math.min(...xs) - 2);
       const heat = Math.round(cnt.r4 * W.r4 + cnt.r3 * W.r3 + cnt.f5 * W.f5 + cnt.f6 * W.f6 + (AL.has('spd|' + t) ? 0 : spd * W.spd));
       rowsT.push([_ckCell((state.teacherCfg[t] && state.teacherCfg[t].abbr) || t, 'F1F5F9', { font: { sz: 9, bold: true } }),
-        ...cols.map(([d, p]) => { const c = cell[d + p]; if (c) return _ckCell(c.text, c.color); return _ckCell('', (un[d] || []).includes(p) ? CK.un : null); }),
+        ...cols.map(([d, p]) => { const c = cell[d + p]; if (c) return _ckCell(c.text, c.color); return _ckCell('', isUnavailableForTeacher(t, d, p) ? CK.un : null); }),
         _ckCell(cnt.n), _ckCell(cnt.r4, cnt.r4 ? CK.r4 : null), _ckCell(cnt.r3, cnt.r3 ? CK.r3 : null), _ckCell(cnt.f5, cnt.f5 ? CK.f5 : null), _ckCell(cnt.f6, cnt.f6 ? CK.f6 : null), _ckCell(spd, spd ? 'FECACA' : null), _ckCell(heat, heat >= 300 ? 'FCA5A5' : heat >= 100 ? 'FED7AA' : null)]);
     }
     const wsT = XLSX.utils.aoa_to_sheet(rowsT); wsT['!cols'] = [{ wch: 10 }, ...cols.map(() => ({ wch: 9 })), ...Array(7).fill({ wch: 7 })]; wsT['!freeze'] = { xSplit: 1, ySplit: 1 };

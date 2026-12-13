@@ -3310,6 +3310,12 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   // 「置かないコマ」の印（参観など。.ide を読み込んだ時に置かれていなかったコマに付く。在庫の右クリックで付け外し）
   // 一から組み直す・残りを詰める は、この印のコマを置かない
   function isKeepStock(id) { return !!(state.items[id] && state.items[id].keepStock); }
+  // 先生の出勤できる曜日（1時間でも置ける時間がある曜日）。置ける・置けないの判定（isUnavailableForTeacher）と同じ考えで決める
+  // （出勤不可で入れても、出勤可能指定モードで入れても同じになる）。1日も無ければ全部の曜日
+  function teacherWorkDays(t, days) {
+    const ds = days.filter(d => { for (let p = 1; p <= maxPeriod(d); p++) if (!isUnavailableForTeacher(t, d, p)) return true; return false; });
+    return ds.length ? ds : days;
+  }
   function isUnavailableForTeacher(tea, day, period) {
     const tcfg = state.teacherCfg[tea] || {};
     // v43: allowedMode — only listed slots are allowed; everything else is unavailable
@@ -4170,8 +4176,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     for (const k in ma) { const a = ma[k]; for (const [p1, g1] of a) for (const [p2, g2] of a) if (p2 === p1 + 1 && p1 !== LUNCH && g1 !== g2) cnt.mas++; }
     let bal = 0;
     for (const t in perT) {
-      const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {};
-      let ds = days.filter(d => (un[d] || []).length < maxPeriod(d)); if (!ds.length) ds = days;
+      const ds = teacherWorkDays(t, days);
       if (ds.length < 2) continue;
       const xs = ds.map(d => perT[t][d] || 0); const tot = xs.reduce((a, b) => a + b, 0); if (tot < 5) continue;
       const m = tot / ds.length; let v = 0; for (const x of xs) v += (x - m) * (x - m); bal += v;
@@ -7838,8 +7843,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
   const _maxRun = (ps) => Math.max(0, ..._runs(ps).map(([a, b]) => b - a + 1));
   function _teacherDays(P, t) {
-    const days = DAYS.filter(d => maxPeriod(d) > 0); const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {};
-    let ds = days.filter(d => (un[d] || []).length < maxPeriod(d)); if (!ds.length) ds = days;
+    const days = DAYS.filter(d => maxPeriod(d) > 0); const ds = teacherWorkDays(t, days);
     return ds.map(d => [d, _tdPeriods(P, t, d).ps.length]);
   }
   const _spread = (P, t) => { const xs = _teacherDays(P, t).map(x => x[1]); const tot = xs.reduce((a, b) => a + b, 0); return tot < 5 || xs.length < 2 ? 0 : Math.max(...xs) - Math.min(...xs); };
@@ -7903,7 +7907,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const fxName = (id) => { const it = IT[id]; return (state.subjectCfg[it.subjKey] || {}).abbr || it.subj; };
     const fsKey = (id) => (IT[id].subj || '') + '|' + (IT[id].cls || []).join(',');
     const days = DAYS.filter(d => maxPeriod(d) > 0);
-    const teacherAvail = (t) => { const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {}; let n = 0, all = 0; for (const d of days) for (let p = 1; p <= maxPeriod(d); p++) { all++; if (!(un[d] || []).includes(p)) n++; } return [n, all]; };
+    const teacherAvail = (t) => { let n = 0, all = 0; for (const d of days) for (let p = 1; p <= maxPeriod(d); p++) { all++; if (!isUnavailableForTeacher(t, d, p)) n++; } return [n, all]; };
     if (pr.t) {
       const t = pr.t; const ds = pr.d ? [pr.d] : days;
       for (const d of ds) {
@@ -8256,7 +8260,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const members = {}; for (const id of ids) { const g = meta[id].gk; if (g) (members[g] ||= []).push(id); }
     const teachers = new Set(); for (const id of ids) for (const t of (IT[id].teas || [])) teachers.add(t);
     const availDays = {};
-    for (const t of teachers) { const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {}; let ds = days.filter(d => (un[d] || []).length < maxPeriod(d)); availDays[t] = ds.length ? ds : days; }
+    for (const t of teachers) availDays[t] = teacherWorkDays(t, days);
     const WA = wishAvoidMap();
     function tdCost(t, d) {
       const a = occ.get('T' + t); if (!a) return { c: 0, n: 0 }; const wa = WA[t];
@@ -11292,7 +11296,6 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const teachers = [...new Set(Object.values(IT).flatMap(it => it.teas || []))].sort((a, b) => a.localeCompare(b, 'ja'));
     const rowsT = [[_ckHead('先生'), ...cols.map(([d, p]) => _ckHead(DAYJP[d] + p)), ...['コマ', '4連続', '3連続', '5コマの日', '6コマの日', '曜日差', 'ヒート点'].map(_ckHead)]];
     for (const t of teachers) {
-      const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {};
       const cell = {}; const cnt = { n: 0, r4: 0, r3: 0, f5: 0, f6: 0 }; const perDay = {};
       for (const d of days) {
         const { ps, ids } = _tdPeriods(P, t, d); perDay[d] = ps.length; cnt.n += ps.length;
@@ -11309,11 +11312,11 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           if (len >= 4) cnt.r4 += ok ? 0 : len - 3; cnt.r3++;
           for (let p = a; p <= b; p++) { const c = len >= 4 ? (ok ? CK.ok : CK.r4) : CK.r3; const pr = len >= 4 ? 5 : 4; if (cell[d + p].pri < pr) { cell[d + p] = { ...cell[d + p], color: c, pri: pr, text: cell[d + p].text + (ok ? '（許容）' : '') }; } } }
       }
-      const av = days.filter(d => (un[d] || []).length < maxPeriod(d)); const xs = (av.length ? av : days).map(d => perDay[d] || 0);
+      const xs = teacherWorkDays(t, days).map(d => perDay[d] || 0);
       const spd = Math.max(0, Math.max(...xs) - Math.min(...xs) - 2);
       const heat = Math.round(cnt.r4 * W.r4 + cnt.r3 * W.r3 + cnt.f5 * W.f5 + cnt.f6 * W.f6 + (AL.has('spd|' + t) ? 0 : spd * W.spd));
       rowsT.push([_ckCell((state.teacherCfg[t] && state.teacherCfg[t].abbr) || t, 'F1F5F9', { font: { sz: 9, bold: true } }),
-        ...cols.map(([d, p]) => { const c = cell[d + p]; if (c) return _ckCell(c.text, c.color); return _ckCell('', (un[d] || []).includes(p) ? CK.un : null); }),
+        ...cols.map(([d, p]) => { const c = cell[d + p]; if (c) return _ckCell(c.text, c.color); return _ckCell('', isUnavailableForTeacher(t, d, p) ? CK.un : null); }),
         _ckCell(cnt.n), _ckCell(cnt.r4, cnt.r4 ? CK.r4 : null), _ckCell(cnt.r3, cnt.r3 ? CK.r3 : null), _ckCell(cnt.f5, cnt.f5 ? CK.f5 : null), _ckCell(cnt.f6, cnt.f6 ? CK.f6 : null), _ckCell(spd, spd ? 'FECACA' : null), _ckCell(heat, heat >= 300 ? 'FCA5A5' : heat >= 100 ? 'FED7AA' : null)]);
     }
     const wsT = XLSX.utils.aoa_to_sheet(rowsT); wsT['!cols'] = [{ wch: 10 }, ...cols.map(() => ({ wch: 9 })), ...Array(7).fill({ wch: 7 })]; wsT['!freeze'] = { xSplit: 1, ySplit: 1 };

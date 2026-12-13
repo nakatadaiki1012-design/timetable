@@ -59,7 +59,7 @@
     const members = {}; for (const id of ids) { const g = meta[id].gk; if (g) (members[g] ||= []).push(id); }
     const teachers = new Set(); for (const id of ids) for (const t of (IT[id].teas || [])) teachers.add(t);
     const availDays = {};
-    for (const t of teachers) { const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {}; let ds = days.filter(d => (un[d] || []).length < maxPeriod(d)); availDays[t] = ds.length ? ds : days; }
+    for (const t of teachers) availDays[t] = teacherWorkDays(t, days);
     const WA = wishAvoidMap();
     function tdCost(t, d) {
       const a = occ.get('T' + t); if (!a) return { c: 0, n: 0 }; const wa = WA[t];
