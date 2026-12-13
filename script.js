@@ -4104,6 +4104,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
      ※ 重なり・禁則などの「違反」はここでは数えない（違反は別に 0 を守る）
   ======================= */
   const RULE_DEFS = [
+    { key: 'un', w: 1000, name: '置けていないコマ（在庫に残っている）', note: '1コマを1件。「置かないコマ」の印のコマ（参観など）は数えない' },
     { key: 'hp', w: 500, name: '保健と体育が同じクラスで続く', note: '昼休みをはさむならOK' },
     { key: 'sd', w: 300, name: '同じ授業がクラスで同じ日に2回', note: '2回目から1件' },
     { key: 'f6', w: 300, name: '先生の1日6コマ以上', note: '5コマを超えた分。会議も授業と同じに数える' },
@@ -4145,7 +4146,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const cnt = {}; for (const r of RULE_DEFS) cnt[r.key] = 0;
     const td = {}, meetDay = {}, ma = {}, g = {}, hg = {}; const WA = wishAvoidMap();
     for (const id in IT) {
-      const p = placements[id]; if (!p || !p.day) continue;
+      const p = placements[id]; if (!p || !p.day) { if (!IT[id].keepStock) cnt.un++; continue; }
       const it = IT[id]; const span = it.span || 1;
       const mt = isMeetingItem(it), isMA = !mt && /音楽|美術|^音|^美/.test(it.subj || '');
       for (const t of (it.teas || [])) {
@@ -7875,7 +7876,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
      ・各案に点数の内訳（何が良くなり、何が悪くなるか）を付ける
      ・1件も無ければ、解けない理由を出す
   ======================= */
-  const RULE_SHORT = { wish: '避けたい時間', hp: '保健体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', mas: '音美の学年切替', f5: '5コマの日', spr: '曜日の固まり', fb: '1時間目', fb2: '1時間目2回（週4以上）', ab: '午後の偏り', r3: '3連続', bal: 'ばらつき' };
+  const RULE_SHORT = { un: '置けていないコマ', wish: '避けたい時間', hp: '保健体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', mas: '音美の学年切替', f5: '5コマの日', spr: '曜日の固まり', fb: '1時間目', fb2: '1時間目2回（週4以上）', ab: '午後の偏り', r3: '3連続', bal: 'ばらつき' };
   const _teaName = (t) => (state.teacherCfg[t] && state.teacherCfg[t].abbr) || t;
   function _tdPeriods(P, t, d) {
     const ps = new Set(), ids = [];
@@ -8350,7 +8351,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     for (const g in members) setPart('g' + g, gCost(g));
     const hpCls = new Set(); for (const id of ids) if (meta[id].hk) for (const c of IT[id].cls) hpCls.add(c);
     for (const c of hpCls) for (const d of days) setPart('h' + c + '|' + d, hpCost(c, d));
+    // 置けていないコマ（在庫）。「置かないコマ」の印のコマは数えない
+    for (const id of ids) if (pos[id] < 0 && !IT[id].keepStock) total += W.un;
     function touch(id, s0, s1) {
+      if (!IT[id].keepStock) { if (s0 >= 0 && s1 < 0) total += W.un; else if (s0 < 0 && s1 >= 0) total -= W.un; }
       const ds = new Set(); if (s0 >= 0) ds.add(slotDay[s0]); if (s1 >= 0) ds.add(slotDay[s1]);
       for (const t of (IT[id].teas || [])) { for (const d of ds) refreshTD(t, d); setPart('t' + t, tCost(t)); }
       if (meta[id].gk) setPart('g' + meta[id].gk, gCost(meta[id].gk));
@@ -8506,7 +8510,13 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       if (la.after > la.before && s.grade.rank < 3) { s.grade.rank++; s.grade.mark = s.mark = SUG_MARKS[s.grade.rank]; s.title = s.mark + s.title.slice(1); s.reason.push(`⚠ このあと在庫のコマ ${la.after - la.before} 個が入りにくくなります`); }
     }
   }
+  // 裏で探している間に時間割のデータ（コマ・担当）が変わったら、その結果は捨てる（消えたコマを読みに行って止まらないように）
   async function chainSuggestions(id, opts = {}) {
+    const ver0 = _sugDataVer;
+    try { return await _chainSuggestionsCore(id, opts); }
+    catch (e) { if (ver0 !== _sugDataVer || !state.items[id]) return []; throw e; }
+  }
+  async function _chainSuggestionsCore(id, opts = {}) {
     // 見つからなければ、時間の残りで探し方を広げてやり直す（ビームを広く・深く・ぶつかるコマを多めに・一度動かしたコマも動かす）
     const budget = opts.budgetMs ?? 2500; const t0 = performance.now();
     const stages = [{ beam: 80, maxDepth: 10, maxConflicts: 3 }, { beam: 200, maxDepth: 12, maxConflicts: 4, allowRemove: true, floatW: 400, gScale: 0.2 }, { beam: 400, maxDepth: 16, maxConflicts: 6, allowRemove: true, floatW: 2000, gScale: 0.02 }];
@@ -8639,8 +8649,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   // 局所の整え: 動いたコマと同じ先生・同じクラスのコマだけで、点数が下がる移動・入れ替えだけを採る
   function _sugPolish(E, id, orig, iters, maxExtra, rnd, base) {
     const moved = base || E.ids.filter(x => E.pos[x] !== orig[x]); if (!moved.length) return;
-    const tset = new Set(), cset = new Set(); for (const x of moved) { const it = state.items[x]; for (const t of (it.teas || [])) tset.add(t); for (const c of (it.cls || [])) cset.add(c); }
-    const pool = E.ids.filter(x => x !== id && !E.locked[x] && E.pos[x] >= 0 && ((state.items[x].teas || []).some(t => tset.has(t)) || (state.items[x].cls || []).some(c => cset.has(c))));
+    const tset = new Set(), cset = new Set(); for (const x of moved) { const it = state.items[x]; if (!it) continue; for (const t of (it.teas || [])) tset.add(t); for (const c of (it.cls || [])) cset.add(c); }
+    const pool = E.ids.filter(x => x !== id && !E.locked[x] && E.pos[x] >= 0 && (((state.items[x] || {}).teas || []).some(t => tset.has(t)) || ((state.items[x] || {}).cls || []).some(c => cset.has(c))));
     if (!pool.length) return; const inPool = new Set(pool);
     const watch = [...new Set(pool.concat(moved))];
     const limit = moved.length + maxExtra;
@@ -8660,7 +8670,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   // まとめて崩して組み直す: 関係するクラスのコマを nOut 個外して、置ける枠が少ないものから点数の良い枠へ入れ直す
   function _sugRebuild(E, id, nOut, rnd) {
     const cls = new Set(state.items[id].cls || []);
-    const cand = E.ids.filter(x => x !== id && !E.locked[x] && E.pos[x] >= 0 && (state.items[x].cls || []).some(c => cls.has(c)));
+    const cand = E.ids.filter(x => x !== id && !E.locked[x] && E.pos[x] >= 0 && ((state.items[x] || {}).cls || []).some(c => cls.has(c)));
     const out = []; while (out.length < nOut && cand.length) out.push(cand.splice(Math.floor(rnd() * cand.length), 1)[0]);
     for (const x of out) E.move(x, -1);
     out.sort((a, b) => E.staticSlots(a).count - E.staticSlots(b).count);
@@ -11204,7 +11214,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
      ・もしも: 固定科目のグループ（体育ブロックなど）や会議を、別の時間へ移した版を、今の時間割を壊さずに裏で組み直す
        （移す → ぶつかった授業を押し出し連鎖で入れ直す → じっくり改善を指定の時間）。今の版と比べ、良ければ「この版にする」
   ======================= */
-  const COMPARE_RULES = ['r4', 'r3', 'f5', 'spd', 'fb', 'fb2', 'ab', 'spr', 'sd', 'hp', 'mas', 'f6'];
+  const COMPARE_RULES = ['un', 'r4', 'r3', 'f5', 'spd', 'fb', 'fb2', 'ab', 'spr', 'sd', 'hp', 'mas', 'f6'];
   function compareVersionsHTML(versions) {
     const sc = versions.map(v => ruleScore(v.placements, true));
     const head = `<tr><th>ルール</th>${versions.map(v => `<th>${escapeHtml(v.name)}</th>`).join('')}</tr>`;
@@ -11212,7 +11222,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const rows = COMPARE_RULES.map(k => { const def = RULE_DEFS.find(r => r.key === k); return `<tr><td>${escapeHtml(RULE_SHORT[k] || (def && def.name) || k)}</td>${sc.map((s, i) => cell(s.rules[k].count, sc[0].rules[k].count, i)).join('')}</tr>`; }).join('');
     const placed = versions.map(v => Object.values(v.placements).filter(q => q && q.day).length);
     const tot = `<tr class="cmp-total"><td>合計点</td>${sc.map((s, i) => cell(s.total, sc[0].total, i)).join('')}</tr><tr><td>置いたコマ</td>${placed.map((n, i) => cell(n, placed[0], i).replace(/cmp-good|cmp-bad/, n > placed[0] ? 'cmp-good' : 'cmp-bad')).join('')}</tr>`;
-    return { html: `<table class="rule-table cmp-table"><thead>${head}</thead><tbody>${rows}${tot}</tbody></table>`, scores: sc };
+    const unN = sc.map(x => (x.rules.un || {}).count || 0); const W = ruleWeights().un;
+    const warn = unN.some(n => n > 0) ? `<div class="cmp-warn">⚠ 置けていないコマ（在庫）がある版は、1コマ ${W}点として合計に入れています（${versions.map((v, i) => `${escapeHtml(v.name)}：${unN[i]}コマ`).join('、')}）。</div>` : '';
+    return { html: `${warn}<table class="rule-table cmp-table"><thead>${head}</thead><tbody>${rows}${tot}</tbody></table>`, scores: sc };
   }
   function openVersionCompare() {
     const snaps = state.snapshots || [];

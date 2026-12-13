@@ -103,7 +103,10 @@
     for (const g in members) setPart('g' + g, gCost(g));
     const hpCls = new Set(); for (const id of ids) if (meta[id].hk) for (const c of IT[id].cls) hpCls.add(c);
     for (const c of hpCls) for (const d of days) setPart('h' + c + '|' + d, hpCost(c, d));
+    // 置けていないコマ（在庫）。「置かないコマ」の印のコマは数えない
+    for (const id of ids) if (pos[id] < 0 && !IT[id].keepStock) total += W.un;
     function touch(id, s0, s1) {
+      if (!IT[id].keepStock) { if (s0 >= 0 && s1 < 0) total += W.un; else if (s0 < 0 && s1 >= 0) total -= W.un; }
       const ds = new Set(); if (s0 >= 0) ds.add(slotDay[s0]); if (s1 >= 0) ds.add(slotDay[s1]);
       for (const t of (IT[id].teas || [])) { for (const d of ds) refreshTD(t, d); setPart('t' + t, tCost(t)); }
       if (meta[id].gk) setPart('g' + meta[id].gk, gCost(meta[id].gk));
@@ -259,7 +262,13 @@
       if (la.after > la.before && s.grade.rank < 3) { s.grade.rank++; s.grade.mark = s.mark = SUG_MARKS[s.grade.rank]; s.title = s.mark + s.title.slice(1); s.reason.push(`⚠ このあと在庫のコマ ${la.after - la.before} 個が入りにくくなります`); }
     }
   }
+  // 裏で探している間に時間割のデータ（コマ・担当）が変わったら、その結果は捨てる（消えたコマを読みに行って止まらないように）
   async function chainSuggestions(id, opts = {}) {
+    const ver0 = _sugDataVer;
+    try { return await _chainSuggestionsCore(id, opts); }
+    catch (e) { if (ver0 !== _sugDataVer || !state.items[id]) return []; throw e; }
+  }
+  async function _chainSuggestionsCore(id, opts = {}) {
     // 見つからなければ、時間の残りで探し方を広げてやり直す（ビームを広く・深く・ぶつかるコマを多めに・一度動かしたコマも動かす）
     const budget = opts.budgetMs ?? 2500; const t0 = performance.now();
     const stages = [{ beam: 80, maxDepth: 10, maxConflicts: 3 }, { beam: 200, maxDepth: 12, maxConflicts: 4, allowRemove: true, floatW: 400, gScale: 0.2 }, { beam: 400, maxDepth: 16, maxConflicts: 6, allowRemove: true, floatW: 2000, gScale: 0.02 }];

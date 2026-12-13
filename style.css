@@ -7567,3 +7567,5 @@ body.kouza-open #modal.show { z-index: 9600; }
 
 /* 置けなかったコマ */
 .lo-list { max-height: 60vh; overflow: auto; font-size: 13px; } .lo-row { padding: 4px 2px; border-bottom: 1px dotted #e2e8f0; line-height: 1.5; } .lo-row .lo-open { margin-left: 6px; padding: 1px 8px; font-size: 11px; }
+
+.cmp-warn { background: #fffbeb; border: 1px solid #f59e0b; color: #92400e; border-radius: 6px; padding: 6px 8px; margin: 4px 0 6px; font-size: 13px; font-weight: 700; }

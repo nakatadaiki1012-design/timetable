@@ -71,8 +71,8 @@
   // 局所の整え: 動いたコマと同じ先生・同じクラスのコマだけで、点数が下がる移動・入れ替えだけを採る
   function _sugPolish(E, id, orig, iters, maxExtra, rnd, base) {
     const moved = base || E.ids.filter(x => E.pos[x] !== orig[x]); if (!moved.length) return;
-    const tset = new Set(), cset = new Set(); for (const x of moved) { const it = state.items[x]; for (const t of (it.teas || [])) tset.add(t); for (const c of (it.cls || [])) cset.add(c); }
-    const pool = E.ids.filter(x => x !== id && !E.locked[x] && E.pos[x] >= 0 && ((state.items[x].teas || []).some(t => tset.has(t)) || (state.items[x].cls || []).some(c => cset.has(c))));
+    const tset = new Set(), cset = new Set(); for (const x of moved) { const it = state.items[x]; if (!it) continue; for (const t of (it.teas || [])) tset.add(t); for (const c of (it.cls || [])) cset.add(c); }
+    const pool = E.ids.filter(x => x !== id && !E.locked[x] && E.pos[x] >= 0 && (((state.items[x] || {}).teas || []).some(t => tset.has(t)) || ((state.items[x] || {}).cls || []).some(c => cset.has(c))));
     if (!pool.length) return; const inPool = new Set(pool);
     const watch = [...new Set(pool.concat(moved))];
     const limit = moved.length + maxExtra;
@@ -92,7 +92,7 @@
   // まとめて崩して組み直す: 関係するクラスのコマを nOut 個外して、置ける枠が少ないものから点数の良い枠へ入れ直す
   function _sugRebuild(E, id, nOut, rnd) {
     const cls = new Set(state.items[id].cls || []);
-    const cand = E.ids.filter(x => x !== id && !E.locked[x] && E.pos[x] >= 0 && (state.items[x].cls || []).some(c => cls.has(c)));
+    const cand = E.ids.filter(x => x !== id && !E.locked[x] && E.pos[x] >= 0 && ((state.items[x] || {}).cls || []).some(c => cls.has(c)));
     const out = []; while (out.length < nOut && cand.length) out.push(cand.splice(Math.floor(rnd() * cand.length), 1)[0]);
     for (const x of out) E.move(x, -1);
     out.sort((a, b) => E.staticSlots(a).count - E.staticSlots(b).count);
