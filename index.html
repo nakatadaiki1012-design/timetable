@@ -184,7 +184,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>駒入盤（こまいればん）— 時間割作成</title>
-  <link rel="stylesheet" href="style.css?v=0501e7c25e" />
+  <link rel="stylesheet" href="style.css?v=2511d1623b" />
 </head>
 
 <body class="theme">
@@ -286,6 +286,12 @@
             <label>土</label><input id="p-sat" type="number" min="0" max="12" placeholder="0" />
           </div>
           <div class="note">0 にすると、その曜日を非表示（特別時間割・3日間日程など）。土を1以上にすると6日制になります</div>
+        </div>
+
+        <div class="card">
+          <h3>学年・クラスごとの時限数</h3>
+          <div class="note">上の時限数より少ない学年・クラスだけ書きます（例：3年だけ月曜は6時間）。空欄は上の時限数のまま。学年に書くと、その学年の全クラスに入ります。クラスごとに直す時は「クラスごと」を開いてください。自由選択の「その曜日の最後のコマ」も、この時限数で決まります。</div>
+          <div id="class-periods-table"></div>
         </div>
 
         <div class="card">
@@ -898,7 +904,7 @@
   <script src="xlsx.min.js"></script>
   <!-- Encoding.js for Shift-JIS output (イデアファイルエクスポート用) -->
   <script src="encoding.min.js"></script>
-  <script src="script.js?v=6abea2ade2"></script>
+  <script src="script.js?v=777119625b"></script>
   <script src="puzzle.js?v=69ea38bcb4"></script>
   <script src="ai-proposals.js?v=2d81a1e145"></script>
   <!-- PDF/Canvas libs lazy-loaded on demand by exportPDF() -->

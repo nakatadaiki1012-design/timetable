@@ -229,7 +229,12 @@
     for (const id in state.items) {
       const it = state.items[id]; if (!it || it.subjKey !== subjKey) continue;
       span = Math.max(span, it.span || 1);
-      for (const d of DAYS) { const mp = maxPeriodForItem(it, d); lastByDay[d] = lastByDay[d] == null ? mp : Math.min(lastByDay[d], mp); }
+      for (const d of DAYS) {
+        let mp = maxPeriodForItem(it, d);
+        // 行事でふさいだ時間は「その曜日の最後のコマ」に入れない（行事の前のコマを最後とみなす）
+        while (mp > 0 && (it.cls || []).some(c => eventAt(c, d, mp))) mp--;
+        lastByDay[d] = lastByDay[d] == null ? mp : Math.min(lastByDay[d], mp);
+      }
     }
     return (_jisenCache[subjKey] = { day, span, lastByDay });
   }

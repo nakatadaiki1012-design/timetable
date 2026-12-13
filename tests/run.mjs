@@ -1757,6 +1757,39 @@ await test('0から作る: 配置を全部消して 🔁 一から組み直す�
   await pg.close2();
 });
 
+await test('学年・クラスごとの時限数: 学校設定の表で学年に書くと全クラスに入り、置ける時間・自選の最後のコマ（行事の前）に効く', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(300);
+  const g = await pg.evaluate(() => { const cls = [...new Set(Object.values(state.items).flatMap(it => it.cls || []))].filter(c => /^\d+-\d+$/.test(c)).sort(); return cls[cls.length - 1].split('-')[0]; });
+  const inp = pg.locator(`#class-periods-table input[data-grade="${g}"][data-day="Mon"]`);
+  const max = await pg.evaluate(() => maxPeriod('Mon'));
+  await inp.fill(String(max - 1)); await inp.dispatchEvent('change'); await pg.waitForTimeout(200);
+  const r = await pg.evaluate(([g, max]) => {
+    const cls = [...new Set(Object.values(state.items).flatMap(it => it.cls || []))].filter(c => c.split('-')[0] === g);
+    const ov = state.settings.classPeriodOverride; const allSet = cls.every(c => ov[c] && ov[c].Mon === max - 1);
+    const id = Object.keys(state.items).find(x => (state.items[x].cls || []).length === 1 && cls.includes(state.items[x].cls[0]) && !isFixedSubjectItem(state.items[x]));
+    const blocked = (validatePlacement(id, 'Mon', max, 'safe', null).blocks || []).length > 0 || isForbiddenForItem(state.items[id], 'Mon', max);
+    // 自選（月）: その学年の全クラス。最後のコマ＝max-1。行事で max-1 をふさぐと、その前（max-2）が最後になる
+    state.items.__j = { id: '__j', subj: '自由選択(月)', subjKey: '自由選択(月)', cls: cls.slice(), teas: ['先生A1'], rooms: [], span: 1, simul: true }; invalidateIndex();
+    const last1 = jisenRule('自由選択(月)').lastByDay.Mon;
+    state.settings.events = [{ id: 'ev1', name: 'テスト行事', day: 'Mon', periods: [max - 1], target: 'g' + g }]; invalidateIndex();
+    const last2 = jisenRule('自由選択(月)').lastByDay.Mon;
+    delete state.items.__j; state.settings.events = []; invalidateIndex();
+    // クラスごとに直す（1クラスだけ空欄に戻す）
+    return { allSet, blocked, last1, last2, n: cls.length, c0: cls[0] };
+  }, [g, max]);
+  assert(r.allSet, '学年に書いても全クラスに入らない');
+  assert(r.blocked, '少なくした時限に置けてしまう');
+  assert(r.last1 === max - 1 && r.last2 === max - 2, `自選の最後のコマが違う ${r.last1} ${r.last2}`);
+  const ci = pg.locator(`#class-periods-table input[data-cls="${r.c0}"][data-day="Mon"]`);
+  await ci.evaluate(e => { e.closest('details').open = true; });
+  await ci.fill(''); await ci.dispatchEvent('change'); await pg.waitForTimeout(200);
+  const after = await pg.evaluate((c) => ({ c: (state.settings.classPeriodOverride[c] || {}).Mon, gIn: document.querySelector('#class-periods-table input[data-grade][data-day="Mon"]:last-of-type') ? 1 : 0 }), r.c0);
+  assert(after.c === undefined, 'クラスごとに空欄へ戻せない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
