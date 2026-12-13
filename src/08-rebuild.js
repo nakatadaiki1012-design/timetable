@@ -9,7 +9,7 @@
        5. 残りを詰める（押し出し連鎖と玉突き）
        6. じっくり改善（指定の分）
        7. 前の版と比べる表を出し、どちらを使うか選ぶ
-     はじめに在庫にあったコマ（元のファイルで置かれていなかった参観など）は、どの段階でも置かない
+     「置かないコマ」の印のあるコマ（元のファイルで置かれていなかった参観など）は、どの段階でも置かない
   ======================= */
   let _rebuildRun = null;
   function rebuildIsRunning() { return !!_rebuildRun; }
@@ -29,7 +29,8 @@
       const snapName = `組み直す前 ${Math.round(beforeScore)}点`;
       { const snap = { name: snapName, savedAt: now(), data: { placements: deepClone(before) } }; const i = state.snapshots.findIndex(x => x.name === snapName); if (i >= 0) state.snapshots[i] = snap; else state.snapshots.push(snap); try { renderSnapshotList(); } catch (e) { } }
       pushHistory('rebuild');
-      const stock0 = Object.keys(state.items).filter(id => !(state.placements[id] && state.placements[id].day));
+      // 置かないのは「置かないコマ」の印のある在庫のコマだけ（0から作る時は、在庫のコマを全部置く）
+      const stock0 = Object.keys(state.items).filter(id => !(state.placements[id] && state.placements[id].day) && isKeepStock(id));
       const keepOut = () => { for (const id of stock0) state.placements[id] = null; invalidateIndex(); };
       const isFixed = (id) => (state.placements[id] && state.placements[id].locked) || isFixedSubjectItem(state.items[id]);
       // 1. 固定以外を在庫へ
@@ -132,7 +133,9 @@
     } finally { try { run.restoreSd && run.restoreSd(); } catch (e) { } _rebuildRun = null; }
   }
   function openRebuildDialog() {
-    showModalHTML('🔁 一から組み直す', `<div class="ps-wrap">
+    const unpl = Object.keys(state.items).filter(id => !(state.placements[id] && state.placements[id].day)); const nKeep = unpl.filter(isKeepStock).length; const nPut = unpl.length - nKeep;
+    const stockNote = unpl.length ? `<div class="ps-note rb-stock-note">📦 在庫の <b>${nPut}コマ</b> も置きます。${nKeep ? `「置かないコマ」の印のある ${nKeep}コマ（参観など）は置きません。` : ''}置きたくないコマは、在庫で右クリック →「このコマは置かない」。</div>` : '';
+    showModalHTML('🔁 一から組み直す', `<div class="ps-wrap">${stockNote}
       <div class="ps-note">固定のコマ（ロック・改善で動かさない科目）以外をいったん在庫に戻し、ブロック配置 → AI配置 → 違反の解消 → 残りを詰める → じっくり改善 の順に組み直します。<br>今の版はスナップショットに残し、終わったら前の版と比べて、どちらを使うか選べます。はじめに在庫にあるコマ（参観など）は置きません。</div>
       <div class="bp-row"><label><input type="checkbox" id="rb-block" checked> 体育ブロックも組み直す（🏃 連続配置の設定のとおり）</label></div>
       <div class="bp-row"><label>在庫が残った時にやり直す回数 <select id="rb-tries"><option value="1">やり直さない</option><option value="3" selected>3回まで</option><option value="5">5回まで</option><option value="8">8回まで</option></select></label> <span class="small">（全部入ったら、そこで終わり。入らなかったコマは次の回で先に置き、一番良かった回を残します）</span></div>

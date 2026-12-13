@@ -214,7 +214,8 @@
     const sigAfterEject = JSON.stringify(Object.keys(state.placements).map(id => state.placements[id] && state.placements[id].day ? id + state.placements[id].day + state.placements[id].period : ''));
     const E = createSugEngine();
     for (const id of E.ids) if (isFixedSubjectItem(state.items[id])) E.locked[id] = true;
-    const excl = new Set(opts.exclude || []); // 置かないコマ（一から組み直す時の、はじめから在庫だったコマ）
+    // 置かないコマ（「置かないコマ」の印。参観など）
+    const excl = new Set(opts.exclude || E.ids.filter(id => isKeepStock(id)));
     const unplaced = () => E.ids.filter(id => E.pos[id] < 0 && !excl.has(id) && E.staticSlots(id).count > 0);
     // 固定の時間が決まっているコマ（固定科目）は、ほかのコマより先に置く。在庫の数を比べる時も重く数える
     // （数が同じなら固定科目を残してほかを置く、とならないように）

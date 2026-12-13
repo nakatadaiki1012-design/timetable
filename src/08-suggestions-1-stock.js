@@ -136,6 +136,7 @@
       <span class="chip si-cls">${escapeHtml(cls.slice(0, 12))}</span>
       ${tea ? `<span class="chip si-tea">${escapeHtml(tea.slice(0, 10))}</span>` : ''}
       ${it.span === 2 ? `<span class="chip chip-span">2連</span>` : ''}
+      ${it.keepStock ? `<span class="chip chip-keep" title="一から組み直す・残りを詰める では置きません（右クリックで外せます）">置かない</span>` : ''}
     </div>
     <div class="si-place-row">
       <div class="si-place ${placeClass}">${escapeHtml(placeText)}</div>
@@ -200,6 +201,7 @@
       showCtxMenu([
         { muted: true, label: abbr2 },
         ...(plc2?.day ? [{ label: '在庫へ', act: 'to_stock', on: () => toStock(id) }] : []),
+        { label: it2?.keepStock ? '「置かないコマ」の印を外す' : 'このコマは置かない（一から組み直す・残りを詰めるで置かない）', act: 'keep_stock', on: () => { pushHistory('keepStock'); if (it2.keepStock) delete it2.keepStock; else it2.keepStock = true; markDirty('items'); rerenderAll(); } },
         { label: '削除（在庫から除去）', act: 'del_stock', on: () => {
           pushHistory('delStock');
           if (plc2?.day) toStock(id);

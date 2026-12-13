@@ -1426,6 +1426,8 @@
     // 書き出し（元のファイルを書き換える方式）で使う: クラス名 → ファイル内のクラス番号
     const classIndex = {};
     for (const [id, c] of Object.entries(classes)) { for (const nm of [c.full || c.short, c.short, c.full]) if (nm && classIndex[nm] == null) classIndex[nm] = Number(id); }
+    // 元のファイルで置かれていなかったコマ（参観など）には「置かないコマ」の印を付ける（一から組み直す・残りを詰めるで置かない）
+    for (const id in items) if (!(placements[id] && placements[id].day)) items[id].keepStock = true;
     return { schoolName, numDays, periodsByDay, subjectCfg, teacherCfg, roomCfg, items, rawRows, placements, placedCount, classPeriodOverride, diag, classIndex };
   }
 
