@@ -190,6 +190,13 @@
       ws['!cols'] = XL_COLS.map(c => ({ wch: c.w }));
       ws['!freeze'] = { xSplit: 0, ySplit: 1 };
       XLSX.utils.book_append_sheet(wb, ws, 'コマ入力');
+      // 先生の出勤: 先生 × 曜日・時限 の表。× を書いたマスが出勤不可
+      { const days = DAYS.filter(d => maxPeriod(d) > 0); const cols = days.flatMap(d => Array.from({ length: maxPeriod(d) }, (_, i) => [d, i + 1]));
+        const teas = withData ? Object.keys(state.teacherCfg).sort((a, b) => a.localeCompare(b, 'ja')) : [];
+        const aoa = [['先生', ...cols.map(([d, p]) => DAYJP[d] + p)]];
+        if (teas.length) for (const t of teas) aoa.push([t, ...cols.map(([d, p]) => isUnavailableForTeacher(t, d, p) ? '×' : '')]);
+        else { aoa.push([XL_EXAMPLE_MARK + '佐藤', ...cols.map(([d, p]) => d === days[0] ? '×' : '')]); aoa.push([XL_EXAMPLE_MARK + '鈴木', ...cols.map(([d, p]) => p >= 5 ? '×' : '')]); }
+        const wa = XLSX.utils.aoa_to_sheet(aoa); wa['!cols'] = [{ wch: 14 }, ...cols.map(() => ({ wch: 4 }))]; XLSX.utils.book_append_sheet(wb, wa, '先生の出勤'); }
       const help = [
         ['駒入盤 コマ入力の様式'], [''],
         ['使い方'],
@@ -199,6 +206,7 @@
         ['・「（例）」で始まる行は見本です。取り込まれません（消しても残してもかまいません）。'],
         ['・列の順番は入れ替えてもかまいません。見出しの名前で判断します。'],
         ['・後で直して取り込み直す時は「置き換える」を選ぶと、クラスと科目が同じ行の配置はそのまま残ります。'],
+        ['・「先生の出勤」のシート: 先生の名前の行に、授業を入れられない時間（例: 月1）のマスに × を書きます。空欄は出勤できる時間です。書いた先生だけ、出勤の設定を置き換えます。'],
         [''], ['列の説明'], ['列', '書くこと'],
         ...XL_COLS.map(c => [c.h, c.note]),
       ];
@@ -235,7 +243,7 @@
     return { rows: out, skipped };
   }
   async function importExcelFile(file) {
-    let aoa;
+    let aoa, availAoa = null;
     try {
       if (/\.csv$/i.test(file.name)) aoa = parseCSV(await readFileText(file, $('#csv-enc')?.value || 'auto'));
       else {
@@ -243,6 +251,7 @@
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
         const name = wb.SheetNames.includes('コマ入力') ? 'コマ入力' : wb.SheetNames[0];
         aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: false });
+        if (wb.Sheets['先生の出勤']) availAoa = XLSX.utils.sheet_to_json(wb.Sheets['先生の出勤'], { header: 1, defval: '', raw: false });
       }
     } catch (e) { console.error(e); showModal('読み込めませんでした', 'ファイルを開けませんでした。Excel（.xlsx）かCSVのファイルを選んでください。\n' + (e.message || '')); return; }
     const res = parseSheetRows(aoa);
@@ -259,8 +268,10 @@
     const perCls = {}; for (const r of rows) for (const c of splitList(r.cls)) perCls[c] = (perCls[c] || 0) + r.count * (r.dbl ? 2 : 1);
     const cap = DAYS.reduce((a, d) => a + maxPeriod(d), 0);
     const over = Object.entries(perCls).filter(([, n]) => n > cap).map(([c, n]) => `${c}（${n}コマ）`); if (over.length) warns.push(`週のコマ数（${cap}）を超えるクラス: ${over.slice(0, 6).join('、')}`);
+    const avail = availAoa ? parseAvailSheet(availAoa) : null;
+    if (avail && avail.warns.length) warns.push(...avail.warns);
     const has = (state.rawRows || []).length;
-    const html = `<div style="line-height:1.8"><b>${escapeHtml(file.name)}</b><br>授業 <b>${rows.length}</b> 行 ／ クラス <b>${clsSet.size}</b> ／ 先生 <b>${teaSet.size}</b> 人 ／ 週の合計 <b>${koma}</b> コマ`
+    const html = `<div style="line-height:1.8"><b>${escapeHtml(file.name)}</b><br>授業 <b>${rows.length}</b> 行 ／ クラス <b>${clsSet.size}</b> ／ 先生 <b>${teaSet.size}</b> 人 ／ 週の合計 <b>${koma}</b> コマ${avail && avail.list.length ? `<br>先生の出勤 <b>${avail.list.length}</b> 人（× ${avail.list.reduce((n, x) => n + Object.values(x.unavailable).reduce((m, a) => m + a.length, 0), 0)} マス）` : ''}`
       + (warns.length ? `<div style="margin-top:8px;padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;font-size:12px;color:#92400e">気になる点<br>・${warns.slice(0, 8).map(escapeHtml).join('<br>・')}${warns.length > 8 ? `<br>ほか${warns.length - 8}件` : ''}</div>` : '<div style="margin-top:6px;color:#047857;font-size:12px">✓ 気になる点はありません</div>')
       + (has ? `<div style="margin-top:10px"><label style="display:block"><input type="radio" name="xl-mode" value="replace" checked> 今の ${has} 行と<b>置き換える</b>（クラスと科目が同じ行は、作成画面の配置をそのまま残します）</label><label style="display:block"><input type="radio" name="xl-mode" value="append"> 今の行の<b>後ろに追加</b>する</label></div>` : '') + '</div>';
     let mode = has ? 'replace' : 'append';
@@ -281,6 +292,7 @@
       state.rawRows.forEach(ensureRowId);
       markDirty('excelImport');
       rebuildMastersFromRaw();
+      if (avail) applyAvailSheet(avail);
       renderInputTable();
       flash(`Excelから ${rows.length} 行を取り込みました。「作成画面へ反映」で時間割づくりを始められます`, 6000);
     }, '取り込む', 'キャンセル', () => {
@@ -288,6 +300,31 @@
     });
   }
 
+  // 「先生の出勤」シート → { list: [{ tea, unavailable }], warns }
+  function parseAvailSheet(aoa) {
+    const norm = (v) => String(v == null ? '' : v).replace(/[\s　]+/g, '').normalize('NFKC');
+    const JP = Object.fromEntries(Object.entries(DAYJP).map(([k, v]) => [v, k]));
+    const head = aoa[0] || []; const cols = head.map((h, j) => { const m = /^([月火水木金土日])(\d{1,2})$/.exec(norm(h)); return m && JP[m[1]] ? { j, d: JP[m[1]], p: Number(m[2]) } : null; }).filter(Boolean);
+    const list = [], warns = [];
+    if (!cols.length) return { list, warns: ['「先生の出勤」シートの1行目に「月1」「月2」…の見出しが見つかりません（読み飛ばします）'] };
+    for (let i = 1; i < aoa.length; i++) {
+      const a = aoa[i] || []; const tea = String(a[0] || '').trim(); if (!tea || tea.startsWith(XL_EXAMPLE_MARK) || tea.startsWith('(例)')) continue;
+      const un = {}; for (const c of cols) if (/^[×xX✕✖バ]/.test(norm(a[c.j]))) (un[c.d] || (un[c.d] = [])).push(c.p);
+      list.push({ tea, unavailable: un });
+    }
+    return { list, warns };
+  }
+  function applyAvailSheet(av) {
+    let n = 0; const unknown = [];
+    for (const x of av.list) {
+      const t = state.teacherCfg[x.tea] ? x.tea : Object.keys(state.teacherCfg).find(k => (state.teacherCfg[k].abbr || '') === x.tea);
+      if (!t) { unknown.push(x.tea); continue; }
+      const c = state.teacherCfg[t]; c.unavailable = x.unavailable; c.allowedMode = false; n++;
+    }
+    invalidateIndex(); markDirty('availImport');
+    if (n || unknown.length) flash(`先生の出勤を ${n} 人ぶん取り込みました${unknown.length ? `（コマ入力に無い先生: ${unknown.slice(0, 5).join('・')}${unknown.length > 5 ? ' ほか' : ''}）` : ''}`, 6000);
+    return { n, unknown };
+  }
   function exportCSV() {
     const header = ['クラス', '科目', '科目略', '教科', '教員', '教員略', '教室', 'コマ数', '2連'];
     const lines = [];

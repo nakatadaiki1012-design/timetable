@@ -4944,7 +4944,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           <span class="muted small">${cfg.allowedMode ? '（緑○=出勤可、それ以外は不可）' : '（赤×=出勤不可コマ）'}</span>
         </div>
         <div>
-          <div class="muted small" style="margin-bottom:2px">${cfg.allowedMode ? '出勤可能コマ（○）' : '出勤不可コマ（×）'}</div>
+          <div class="muted small" style="margin-bottom:2px">${cfg.allowedMode ? '出勤可能コマ（○）' : '出勤不可コマ（×）'}　<span class="mc-tip">曜日・時限の見出しを押すとまとめて切り替え。マスはなぞって塗れます</span></div>
+          <select class="tea-copy-from mini-input" title="ほかの先生の出勤の設定（出勤不可・出勤可能指定）を写します"><option value="">ほかの先生と同じにする…</option>${keys.filter(k => k !== key).map(k => `<option value="${escapeAttr(k)}">${escapeHtml(k)}</option>`).join('')}</select>
           ${cfg.allowedMode
             ? miniCalendarHTML('tea', key, cfg.allowedSlots || {}, true)
             : miniCalendarHTML('tea', key, cfg.unavailable || {})
@@ -4965,6 +4966,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         markDirty('tea');
         renderTeacherSettings(); // re-render card to swap calendar type
       };
+      card.querySelector('.tea-copy-from').onchange = (ev) => { const from = state.teacherCfg[ev.target.value]; if (!from) return; pushHistory('teaCopyAvail'); cfg.unavailable = JSON.parse(JSON.stringify(from.unavailable || {})); cfg.allowedMode = !!from.allowedMode; cfg.allowedSlots = JSON.parse(JSON.stringify(from.allowedSlots || {})); markDirty('tea'); invalidateIndex(); flash(`${key} の出勤を ${ev.target.value} と同じにしました`); renderTeacherSettings(); };
       if (cfg.allowedMode) {
         bindMiniCalendar(card, 'tea-allow', key, 'allowedSlots', true);
       } else {
@@ -4974,13 +4976,14 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     }
   }
 
+  // 小さなカレンダー（先生の出勤不可・出勤可能、科目の禁止・許可）。
+  //   曜日の見出しを押すとその曜日を全部、時限の見出しを押すとその時限を全曜日、まとめて切り替える。マスはなぞってまとめて塗れる
   function miniCalendarHTML(type, key, map, isAllowMode = false) {
-    // 5 x maxPeriod
     const maxP = Math.max(...DAYS.map(d => maxPeriod(d)));
-    const head = `<table class="mini-cal"><thead><tr><th></th>${DAYS.map(d => `<th>${DAYJP[d]}</th>`).join('')}</tr></thead><tbody>`;
+    const head = `<table class="mini-cal"><thead><tr><th class="mc-all" title="全部を切り替える">全</th>${DAYS.map(d => `<th class="mc-head" data-colday="${d}" title="${DAYJP[d]}曜を全部切り替える">${DAYJP[d]}</th>`).join('')}</tr></thead><tbody>`;
     let body = '';
     for (let p = 1; p <= maxP; p++) {
-      body += `<tr><th>${p}</th>`;
+      body += `<tr><th class="mc-head" data-rowp="${p}" title="${p}限を全曜日切り替える">${p}</th>`;
       for (const d of DAYS) {
         const exists = (map?.[d] || []).includes(p);
         const disabled = p > maxPeriod(d);
@@ -4994,24 +4997,33 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return head + body;
   }
   function bindMiniCalendar(root, type, key, field, isAllowMode = false) {
-    root.querySelectorAll('td[data-day]').forEach(td => {
-      td.onclick = () => {
-        if (td.classList.contains('disabled')) return;
-        pushHistory('miniCal');
-        const d = td.dataset.day; const p = parseInt(td.dataset.p, 10);
-        const cfg = (type === 'subj' || type === 'subj-allow') ? state.subjectCfg[key]
-          : state.teacherCfg[key]; // tea, tea-allow, tea-break all point to teacherCfg
-        cfg[field] ??= {};
-        cfg[field][d] ??= [];
-        const arr = cfg[field][d];
-        const i = arr.indexOf(p);
-        if (i >= 0) arr.splice(i, 1); else arr.push(p);
-        arr.sort((a, b) => a - b);
-        markDirty('miniCal');
-        rerenderAll();
-        broadcastState();
-      };
+    const cal = root.querySelector('table.mini-cal'); if (!cal) return;
+    const onCls = isAllowMode ? 'allowed' : 'on'; const mark = isAllowMode ? '○' : '×';
+    const cfgOf = () => (type === 'subj' || type === 'subj-allow') ? state.subjectCfg[key] : state.teacherCfg[key]; // tea, tea-allow, tea-break は teacherCfg
+    const cells = () => [...cal.querySelectorAll('td[data-day]')].filter(td => !td.classList.contains('disabled'));
+    const isOn = (td) => td.classList.contains(onCls);
+    let started = false;
+    const begin = () => { if (!started) { pushHistory('miniCal'); started = true; } };
+    const setCell = (td, on) => {
+      if (isOn(td) === on) return;
+      const cfg = cfgOf(); cfg[field] ??= {}; const d = td.dataset.day, p = parseInt(td.dataset.p, 10);
+      const arr = (cfg[field][d] ??= []); const i = arr.indexOf(p);
+      if (on && i < 0) arr.push(p); if (!on && i >= 0) arr.splice(i, 1); arr.sort((a, b) => a - b);
+      td.classList.toggle(onCls, on); td.textContent = on ? mark : '';
+    };
+    const finish = () => { if (!started) return; started = false; markDirty('miniCal'); setTimeout(() => { rerenderAll(); broadcastState(); }, 0); };
+    const toggleGroup = (list) => { if (!list.length) return; begin(); const on = !list.every(isOn); for (const td of list) setCell(td, on); finish(); };
+    cal.querySelectorAll('th[data-colday]').forEach(th => th.onclick = () => toggleGroup(cells().filter(td => td.dataset.day === th.dataset.colday)));
+    cal.querySelectorAll('th[data-rowp]').forEach(th => th.onclick = () => toggleGroup(cells().filter(td => td.dataset.p === th.dataset.rowp)));
+    const all = cal.querySelector('th.mc-all'); if (all) all.onclick = () => toggleGroup(cells());
+    // なぞって塗る: 押したマスの反対の状態で、なぞったマスをそろえる
+    let paint = null;
+    cal.querySelectorAll('td[data-day]').forEach(td => {
+      td.onmousedown = (ev) => { if (td.classList.contains('disabled') || ev.button !== 0) return; ev.preventDefault(); begin(); paint = !isOn(td); setCell(td, paint); };
+      td.onmouseenter = () => { if (paint == null || td.classList.contains('disabled')) return; setCell(td, paint); };
     });
+    const up = () => { if (paint == null) return; paint = null; finish(); };
+    cal.addEventListener('mouseup', up); cal.addEventListener('mouseleave', () => { if (paint != null) up(); });
   }
 
   /* =======================
@@ -11626,6 +11638,13 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       ws['!cols'] = XL_COLS.map(c => ({ wch: c.w }));
       ws['!freeze'] = { xSplit: 0, ySplit: 1 };
       XLSX.utils.book_append_sheet(wb, ws, 'コマ入力');
+      // 先生の出勤: 先生 × 曜日・時限 の表。× を書いたマスが出勤不可
+      { const days = DAYS.filter(d => maxPeriod(d) > 0); const cols = days.flatMap(d => Array.from({ length: maxPeriod(d) }, (_, i) => [d, i + 1]));
+        const teas = withData ? Object.keys(state.teacherCfg).sort((a, b) => a.localeCompare(b, 'ja')) : [];
+        const aoa = [['先生', ...cols.map(([d, p]) => DAYJP[d] + p)]];
+        if (teas.length) for (const t of teas) aoa.push([t, ...cols.map(([d, p]) => isUnavailableForTeacher(t, d, p) ? '×' : '')]);
+        else { aoa.push([XL_EXAMPLE_MARK + '佐藤', ...cols.map(([d, p]) => d === days[0] ? '×' : '')]); aoa.push([XL_EXAMPLE_MARK + '鈴木', ...cols.map(([d, p]) => p >= 5 ? '×' : '')]); }
+        const wa = XLSX.utils.aoa_to_sheet(aoa); wa['!cols'] = [{ wch: 14 }, ...cols.map(() => ({ wch: 4 }))]; XLSX.utils.book_append_sheet(wb, wa, '先生の出勤'); }
       const help = [
         ['駒入盤 コマ入力の様式'], [''],
         ['使い方'],
@@ -11635,6 +11654,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         ['・「（例）」で始まる行は見本です。取り込まれません（消しても残してもかまいません）。'],
         ['・列の順番は入れ替えてもかまいません。見出しの名前で判断します。'],
         ['・後で直して取り込み直す時は「置き換える」を選ぶと、クラスと科目が同じ行の配置はそのまま残ります。'],
+        ['・「先生の出勤」のシート: 先生の名前の行に、授業を入れられない時間（例: 月1）のマスに × を書きます。空欄は出勤できる時間です。書いた先生だけ、出勤の設定を置き換えます。'],
         [''], ['列の説明'], ['列', '書くこと'],
         ...XL_COLS.map(c => [c.h, c.note]),
       ];
@@ -11671,7 +11691,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return { rows: out, skipped };
   }
   async function importExcelFile(file) {
-    let aoa;
+    let aoa, availAoa = null;
     try {
       if (/\.csv$/i.test(file.name)) aoa = parseCSV(await readFileText(file, $('#csv-enc')?.value || 'auto'));
       else {
@@ -11679,6 +11699,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
         const name = wb.SheetNames.includes('コマ入力') ? 'コマ入力' : wb.SheetNames[0];
         aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: false });
+        if (wb.Sheets['先生の出勤']) availAoa = XLSX.utils.sheet_to_json(wb.Sheets['先生の出勤'], { header: 1, defval: '', raw: false });
       }
     } catch (e) { console.error(e); showModal('読み込めませんでした', 'ファイルを開けませんでした。Excel（.xlsx）かCSVのファイルを選んでください。\n' + (e.message || '')); return; }
     const res = parseSheetRows(aoa);
@@ -11695,8 +11716,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const perCls = {}; for (const r of rows) for (const c of splitList(r.cls)) perCls[c] = (perCls[c] || 0) + r.count * (r.dbl ? 2 : 1);
     const cap = DAYS.reduce((a, d) => a + maxPeriod(d), 0);
     const over = Object.entries(perCls).filter(([, n]) => n > cap).map(([c, n]) => `${c}（${n}コマ）`); if (over.length) warns.push(`週のコマ数（${cap}）を超えるクラス: ${over.slice(0, 6).join('、')}`);
+    const avail = availAoa ? parseAvailSheet(availAoa) : null;
+    if (avail && avail.warns.length) warns.push(...avail.warns);
     const has = (state.rawRows || []).length;
-    const html = `<div style="line-height:1.8"><b>${escapeHtml(file.name)}</b><br>授業 <b>${rows.length}</b> 行 ／ クラス <b>${clsSet.size}</b> ／ 先生 <b>${teaSet.size}</b> 人 ／ 週の合計 <b>${koma}</b> コマ`
+    const html = `<div style="line-height:1.8"><b>${escapeHtml(file.name)}</b><br>授業 <b>${rows.length}</b> 行 ／ クラス <b>${clsSet.size}</b> ／ 先生 <b>${teaSet.size}</b> 人 ／ 週の合計 <b>${koma}</b> コマ${avail && avail.list.length ? `<br>先生の出勤 <b>${avail.list.length}</b> 人（× ${avail.list.reduce((n, x) => n + Object.values(x.unavailable).reduce((m, a) => m + a.length, 0), 0)} マス）` : ''}`
       + (warns.length ? `<div style="margin-top:8px;padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;font-size:12px;color:#92400e">気になる点<br>・${warns.slice(0, 8).map(escapeHtml).join('<br>・')}${warns.length > 8 ? `<br>ほか${warns.length - 8}件` : ''}</div>` : '<div style="margin-top:6px;color:#047857;font-size:12px">✓ 気になる点はありません</div>')
       + (has ? `<div style="margin-top:10px"><label style="display:block"><input type="radio" name="xl-mode" value="replace" checked> 今の ${has} 行と<b>置き換える</b>（クラスと科目が同じ行は、作成画面の配置をそのまま残します）</label><label style="display:block"><input type="radio" name="xl-mode" value="append"> 今の行の<b>後ろに追加</b>する</label></div>` : '') + '</div>';
     let mode = has ? 'replace' : 'append';
@@ -11717,6 +11740,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       state.rawRows.forEach(ensureRowId);
       markDirty('excelImport');
       rebuildMastersFromRaw();
+      if (avail) applyAvailSheet(avail);
       renderInputTable();
       flash(`Excelから ${rows.length} 行を取り込みました。「作成画面へ反映」で時間割づくりを始められます`, 6000);
     }, '取り込む', 'キャンセル', () => {
@@ -11724,6 +11748,31 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     });
   }
 
+  // 「先生の出勤」シート → { list: [{ tea, unavailable }], warns }
+  function parseAvailSheet(aoa) {
+    const norm = (v) => String(v == null ? '' : v).replace(/[\s　]+/g, '').normalize('NFKC');
+    const JP = Object.fromEntries(Object.entries(DAYJP).map(([k, v]) => [v, k]));
+    const head = aoa[0] || []; const cols = head.map((h, j) => { const m = /^([月火水木金土日])(\d{1,2})$/.exec(norm(h)); return m && JP[m[1]] ? { j, d: JP[m[1]], p: Number(m[2]) } : null; }).filter(Boolean);
+    const list = [], warns = [];
+    if (!cols.length) return { list, warns: ['「先生の出勤」シートの1行目に「月1」「月2」…の見出しが見つかりません（読み飛ばします）'] };
+    for (let i = 1; i < aoa.length; i++) {
+      const a = aoa[i] || []; const tea = String(a[0] || '').trim(); if (!tea || tea.startsWith(XL_EXAMPLE_MARK) || tea.startsWith('(例)')) continue;
+      const un = {}; for (const c of cols) if (/^[×xX✕✖バ]/.test(norm(a[c.j]))) (un[c.d] || (un[c.d] = [])).push(c.p);
+      list.push({ tea, unavailable: un });
+    }
+    return { list, warns };
+  }
+  function applyAvailSheet(av) {
+    let n = 0; const unknown = [];
+    for (const x of av.list) {
+      const t = state.teacherCfg[x.tea] ? x.tea : Object.keys(state.teacherCfg).find(k => (state.teacherCfg[k].abbr || '') === x.tea);
+      if (!t) { unknown.push(x.tea); continue; }
+      const c = state.teacherCfg[t]; c.unavailable = x.unavailable; c.allowedMode = false; n++;
+    }
+    invalidateIndex(); markDirty('availImport');
+    if (n || unknown.length) flash(`先生の出勤を ${n} 人ぶん取り込みました${unknown.length ? `（コマ入力に無い先生: ${unknown.slice(0, 5).join('・')}${unknown.length > 5 ? ' ほか' : ''}）` : ''}`, 6000);
+    return { n, unknown };
+  }
   function exportCSV() {
     const header = ['クラス', '科目', '科目略', '教科', '教員', '教員略', '教室', 'コマ数', '2連'];
     const lines = [];
@@ -18687,7 +18736,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.deepImprove = deepImprove; window.deepImproveUI = deepImproveUI; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.explainProblemCause = explainProblemCause; window.allowProblem = allowProblem; window.unallowProblem = unallowProblem; window.allowedProblemSet = allowedProblemSet; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.applyBlockPlacement = applyBlockPlacement; window.blockPlanTable = blockPlanTable; window.buildCheckWorkbook = buildCheckWorkbook; window.exportCheckExcel = exportCheckExcel; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.rebuildFixedSlots = rebuildFixedSlots; window.fixedSlotsOf = fixedSlotsOf; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.compareVersionsHTML = compareVersionsHTML; window.whatIfTargets = whatIfTargets; window.buildWhatIf = buildWhatIf; window.openWhatIf = openWhatIf; window.rebuildFromScratch = rebuildFromScratch; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves; window.gradeSuggestion = gradeSuggestion; window.sugRuleCounts = sugRuleCounts; window.sugPlacementsAfter = sugPlacementsAfter; window.sugEnrich = sugEnrich; window.sugLookahead = sugLookahead; window.sugDiffText = sugDiffText; window.showCellMarks = showCellMarks; window.cellQuickPlans = cellQuickPlans; window.clearCellMarks = clearCellMarks; window.initCellMarks = initCellMarks; window.sugSummaryFor = sugSummaryFor; window.openKouza = openKouza; window.kouzaModel = kouzaModel; window.buildKouzaWorkbook = buildKouzaWorkbook; window.kouzaSetTeachers = kouzaSetTeachers; window.kouzaCfg = kouzaCfg; window.kouzaHomeroomGuess = kouzaHomeroomGuess; window.parseKouzaWorkbook = parseKouzaWorkbook; window.kouzaImportPlan = kouzaImportPlan; window.applyKouzaImport = applyKouzaImport; window.sugAllFor = sugAllFor; window.cellMarksActive = () => _cmRun;
-      window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.planEvict = planEvict; window.leftoverReasons = leftoverReasons; window.showLeftoverReasons = showLeftoverReasons; window.jisenRule = jisenRule; window.evictSlots = evictSlots; window.evictTargets = evictTargets; window.openEvictDialog = openEvictDialog; window.buildMochiWorkbook = buildMochiWorkbook; window.parseMochiWorkbook = parseMochiWorkbook; window.mochiImportPlan = mochiImportPlan; window.mochiEntries = mochiEntries; window.parseMochiRequests = parseMochiRequests; window.mochiRequestPlan = mochiRequestPlan; window.applyMochiRequests = applyMochiRequests; window.mochiWishHits = mochiWishHits; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
+      window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.planEvict = planEvict; window.parseAvailSheet = parseAvailSheet; window.exportExcelTemplate = exportExcelTemplate; window.importExcelFile = importExcelFile; window.applyAvailSheet = applyAvailSheet; window.renderTeacherSettings = renderTeacherSettings; window.leftoverReasons = leftoverReasons; window.showLeftoverReasons = showLeftoverReasons; window.jisenRule = jisenRule; window.evictSlots = evictSlots; window.evictTargets = evictTargets; window.openEvictDialog = openEvictDialog; window.buildMochiWorkbook = buildMochiWorkbook; window.parseMochiWorkbook = parseMochiWorkbook; window.mochiImportPlan = mochiImportPlan; window.mochiEntries = mochiEntries; window.parseMochiRequests = parseMochiRequests; window.mochiRequestPlan = mochiRequestPlan; window.applyMochiRequests = applyMochiRequests; window.mochiWishHits = mochiWishHits; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;
       window.invalidateIndex = invalidateIndex;
