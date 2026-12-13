@@ -7564,3 +7564,6 @@ body.kouza-open #modal.show { z-index: 9600; }
 .cp-table { border-collapse: collapse; font-size: 13px; } .cp-table th, .cp-table td { padding: 2px 4px; text-align: center; } .cp-table .cp-in { width: 4.2em; } .cp-table tr.cp-grade th { text-align: left; } .cp-table .cp-cls-toggle td { text-align: left; padding: 0 4px 6px; } .cp-table .cp-cls-toggle summary { cursor: pointer; font-size: 12px; color: #475569; } .cp-sub th { font-weight: 500; color: #475569; }
 .card:has(#class-periods-table) { grid-column: span 2; } .cp-table th { white-space: nowrap; }
 @media (max-width: 700px) { .card:has(#class-periods-table) { grid-column: auto; } }
+
+/* 置けなかったコマ */
+.lo-list { max-height: 60vh; overflow: auto; font-size: 13px; } .lo-row { padding: 4px 2px; border-bottom: 1px dotted #e2e8f0; line-height: 1.5; } .lo-row .lo-open { margin-left: 6px; padding: 1px 8px; font-size: 11px; }
