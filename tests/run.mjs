@@ -1812,6 +1812,30 @@ await test('出勤可能指定モード: 同じ出勤日を「出勤不可」と
   await pg.close2();
 });
 
+await test('残りを詰める: 減らなくなるまで自動でくり返し、最後に置けなかったコマと理由を出す', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    // 40コマを在庫へ戻してから、くり返しありで詰める
+    const ids = Object.keys(state.items).filter(id => state.placements[id]?.day && !state.placements[id].locked && !isFixedSubjectItem(state.items[id])).slice(0, 40);
+    for (const id of ids) state.placements[id] = null; invalidateIndex();
+    const res = await ejectFillUI({ budgetMs: 1500, repeat: true });
+    let v = 0; for (const id in state.items) { const q = state.placements[id]; if (q && q.day) v += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; }
+    const left = Object.keys(state.items).filter(id => !state.placements[id]?.day);
+    const reasons = await leftoverReasons(left.slice(0, 6), { budgetMs: 4000, perMs: 300 });
+    // 置ける時間が1つも無いコマ（行事で全部ふさぐ）は「置ける時間がありません（行事…）」
+    const one = left[0]; const it = state.items[one];
+    state.settings.events = DAYS.filter(d => maxPeriod(d) > 0).map((d, i) => ({ id: 'e' + i, name: 'テスト', day: d, periods: Array.from({ length: maxPeriod(d) }, (_, k) => k + 1), target: 'g' + String(it.cls[0]).split('-')[0] })); invalidateIndex();
+    const st = (await leftoverReasons([one]))[0]; state.settings.events = []; invalidateIndex();
+    return { rounds: res.rounds, first: res.firstStart, best: res.bestU, v, nLeft: left.length, kinds: reasons.map(x => x.kind), texts: reasons.map(x => x.text).slice(0, 2), st: st && [st.kind, st.text] };
+  });
+  assert(r.rounds >= 1 && r.best < r.first && r.v === 0, '詰め方がおかしい: ' + JSON.stringify(r));
+  assert(r.kinds.length === Math.min(6, r.nLeft) && r.texts.every(t => t.length > 5), '理由が出ない: ' + JSON.stringify(r));
+  assert(r.st && r.st[0] === 'static' && /行事/.test(r.st[1]), '置ける時間が無い理由が違う: ' + JSON.stringify(r.st));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

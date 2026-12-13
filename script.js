@@ -7424,6 +7424,43 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return { start, best, it, acc, lnsTry, lnsAcc, changes, ms: Math.round(performance.now() - t0), stopped: stop() };
   }
 
+  // 置けなかったコマの理由。{ id, kind: 'static'|'heavy'|'full', text, mark, delta }
+  //   static … 置ける時間が1つも無い（理由の多い順）。heavy … 置けるが重い問題が出る（提案の一番良い案）。full … 押し出しても収まる案が無い
+  async function leftoverReasons(ids, opts = {}) {
+    const out = []; const t0 = performance.now(); const DJ = DAYJP;
+    for (const id of ids) {
+      const it = state.items[id]; if (!it) continue;
+      const tally = {}; let okSlots = 0; const clash = {};
+      for (const d of DAYS) for (let p = 1; p <= maxPeriod(d); p++) {
+        const bl = staticBlocks(it, d, p);
+        if (!bl.length) { okSlots++; for (const b of (validatePlacement(id, d, p, 'safe', null).blocks || [])) { const m = /^(教員|クラス|教室)重複/.exec(b); if (m) clash[m[1]] = (clash[m[1]] || 0) + 1; } continue; }
+        const k = bl[0].replace(/[:：(（].*$/, '').replace(/^行事「.*$/, '行事でふさがっている').replace(/^自選は.*$/, (bl[0].match(/^自選は[^（(]*/) || ['自選の時間'])[0]).replace(/^教員不可.*/, '先生の出勤できない時間').replace(/^クラス時限上限.*/, 'クラスの時限数を超える').replace(/^固定の時間以外.*/, '固定の時間以外');
+        tally[k] = (tally[k] || 0) + 1;
+      }
+      const why = Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k).join('／');
+      if (!okSlots) { out.push({ id, kind: 'static', text: `置ける時間がありません（${why}）` }); continue; }
+      let best = null;
+      if (performance.now() - t0 < (opts.budgetMs ?? 8000)) { try { best = (await chainSuggestions(id, { budgetMs: opts.perMs ?? 700, lookahead: false })).filter(x => !x.isBackToOrigin && x.moves && x.moves.length)[0]; } catch (e) { } }
+      if (best) out.push({ id, kind: 'heavy', mark: best.mark || (best.grade && best.grade.mark) || '', delta: best.grade ? best.grade.delta : null, text: `置くと重い問題が出ます（${best.mark || ''} 一番良い案 ${best.grade && best.grade.delta != null ? (best.grade.delta > 0 ? '+' : '') + Math.round(best.grade.delta) + '点' : ''}）` });
+      else { const cw = Object.entries(clash).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k === '教員' ? '先生' : k}が空いていない ${n}か所`).join('・');
+        out.push({ id, kind: 'full', text: `置ける時間（${okSlots}か所）が、どこもふさがっていて、押し出しても収まる案が見つかりません${cw ? `（${cw}）` : ''}` }); }
+    }
+    return out;
+  }
+  function leftoverReasonsHTML(list) {
+    const esc = escapeHtml; const lab = (id) => { const it = state.items[id]; const sc = state.subjectCfg[it.subjKey] || {}; return `${(it.cls || []).length > 3 ? it.cls[0] + '他' : (it.cls || []).join('・')} ${sc.abbr || it.subj}`; };
+    return `<div class="lo-list">${list.map(x => `<div class="lo-row"><b>${esc(lab(x.id))}</b>：${esc(x.text)}${x.kind !== 'static' ? ` <button class="btn secondary mini lo-open" data-id="${escapeAttr(x.id)}" type="button">提案を開く</button>` : ''}</div>`).join('')}</div>`;
+  }
+  async function showLeftoverReasons(exclude = []) {
+    const ex = new Set(exclude); const ids = Object.keys(state.items).filter(id => !(state.placements[id] && state.placements[id].day) && !isKeepStock(id) && !ex.has(id));
+    if (!ids.length) return [];
+    const st = document.getElementById('ai-status'); const st0 = st ? st.textContent : ''; if (st) st.textContent = `🧩 置けなかった ${ids.length} コマの理由を調べています…`;
+    const list = await leftoverReasons(ids.slice(0, 30)); if (st) st.textContent = st0;
+    showModalHTML('🧩 置けなかったコマ', `<div class="ps-wrap"><div class="ps-note">在庫に ${ids.length} コマ残りました${ids.length > 30 ? '（初めの30コマの理由）' : ''}。</div>${leftoverReasonsHTML(list)}</div>`, null, '閉じる', null, () => {
+      document.querySelectorAll('.lo-open').forEach(b => b.onclick = () => { try { document.getElementById('modal-ok')?.click(); } catch (e) { } openPropSuggestions(b.dataset.id); });
+    });
+    return list;
+  }
   // 画面から使う形: 進み具合を表示し、最後に違反・配置数を確かめてから反映（1回の「元に戻す」で戻せる）
   let _improveRunning = null;
   // 改善を始めた時の配置の印（反映の直前に、途中で時間割が変わっていないか確かめる）
@@ -7547,24 +7584,33 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const statusEl = document.getElementById('ai-status'); const pb = document.getElementById('ai-progress-bar');
     const show = (t) => { if (statusEl) statusEl.textContent = t; };
     const viol = () => { let n = 0; for (const id in state.placements) { const q = state.placements[id]; if (q && q.day) n += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } return n; };
-    const backupAll = JSON.parse(JSON.stringify(state.placements));
+    let backupAll = JSON.parse(JSON.stringify(state.placements));
     _setBusy(true, '⏳ 残りを詰めています。終わるか止めるまで、時間割は操作できません');
     try {
       pushHistory('ejectFill'); // 違反のコマを在庫へ戻す前の状態に、1回の「元に戻す」で戻れるように
       const v0 = viol();
-      const r = await ejectFill({ ...opts, shouldStop: () => run.stop, onProgress: (p) => { if (pb) pb.style.width = Math.round(p.frac * 100) + '%'; show(`🧩 残りを詰めています… 在庫 ${p.startU} → ${p.bestU}（止めるにはもう一度押す）`); } });
+      // repeat: 在庫が減らなくなるまで、自動でくり返す（止めるボタンはそのまま）
+      let round = 0, firstStart = null, r = null, v1 = 0, totalEjected = 0;
+      while (true) {
+      round++;
+      r = await ejectFill({ ...opts, shouldStop: () => run.stop, onProgress: (p) => { if (pb) pb.style.width = Math.round(p.frac * 100) + '%'; show(`🧩 残りを詰めています… 在庫 ${p.startU} → ${p.bestU}（止めるにはもう一度押す）`); } });
       if (pb) pb.style.width = '0%';
       // ejectFill は最初に違反のコマを state から外すので、その後の配置と比べる
       if (JSON.stringify(Object.keys(state.placements).map(id => state.placements[id] && state.placements[id].day ? id + state.placements[id].day + state.placements[id].period : '')) !== r.sigAfterEject) { state.placements = backupAll; invalidateIndex(); rerenderAll(); show('🧩 途中で時間割が変わったので、結果は反映しませんでした'); return null; }
       for (const c of r.changes) state.placements[c.id] = null;
       for (const c of r.changes) if (c.to) state.placements[c.id] = { day: c.to.day, period: c.to.period, locked: false };
       invalidateIndex();
-      const v1 = viol();
+      v1 = viol();
       if (v1 > Math.max(0, v0)) { state.placements = backupAll; invalidateIndex(); rerenderAll(); show('🧩 確かめたところ違反が出たので取り消しました'); flash('取り消しました（確認で違反）'); return null; }
+      if (firstStart == null) firstStart = r.startU + r.ejected0.length; totalEjected += r.ejected0.length;
       markDirty('ejectFill'); rerenderAll(); broadcastState();
-      const msg = `🧩 在庫 ${r.startU + r.ejected0.length} → ${r.bestU}${r.ejected0.length ? `（違反していた ${r.ejected0.length} コマを一度在庫へ）` : ''}・違反 ${v1}${r.stopped ? '・途中で止めました' : ''}`;
+      backupAll = JSON.parse(JSON.stringify(state.placements)); // 次の回で取り消す時は、この回の結果まで戻す
+      if (!opts.repeat || run.stop || r.stopped || r.bestU === 0 || r.bestU >= r.startU || round >= (opts.maxRounds ?? 10)) break;
+      show(`🧩 在庫 ${firstStart} → ${r.bestU}。まだ減りそうなので、もう一度詰めます（${round + 1}回目）…`);
+      }
+      const msg = `🧩 在庫 ${firstStart} → ${r.bestU}${round > 1 ? `（${round}回くり返し）` : ''}${totalEjected ? `（違反していた ${totalEjected} コマを一度在庫へ）` : ''}・違反 ${v1}${r.stopped ? '・途中で止めました' : ''}`;
       show(msg); flash(msg, 5000);
-      return { ...r, viol: v1 };
+      return { ...r, viol: v1, rounds: round, firstStart };
     } finally { _improveRunning = null; _setBusy(false); }
   }
 
@@ -18075,7 +18121,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const b = ev.currentTarget;
       if (improveIsRunning()) { improveStop(); b.textContent = '🧩 止めています…'; return; }
       const n = Object.keys(state.items).filter(id => !(state.placements[id] && state.placements[id].day)).length;
-      const go = async () => { const t = b.dataset.label || (b.dataset.label = b.textContent); b.textContent = '⏹ 詰めるのを止める'; b.classList.add('danger'); try { await ejectFillUI({ budgetMs: 30000 }); } finally { b.textContent = t; b.classList.remove('danger'); } };
+      const go = async () => { const t = b.dataset.label || (b.dataset.label = b.textContent); b.textContent = '⏹ 詰めるのを止める'; b.classList.add('danger'); try { const rr = await ejectFillUI({ budgetMs: 30000, repeat: true }); if (rr && rr.bestU > 0 && !rr.stopped) await showLeftoverReasons(); } finally { b.textContent = t; b.classList.remove('danger'); } };
       if (!n) { flash('在庫にコマはありません'); return; }
       showModal('残りを詰める', `在庫にある ${n} コマを、ほかのコマを押し出しながら置きます（元のファイルで置かれていなかったコマも含みます）。よろしいですか？`, go);
     });
@@ -18629,7 +18675,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.deepImprove = deepImprove; window.deepImproveUI = deepImproveUI; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.explainProblemCause = explainProblemCause; window.allowProblem = allowProblem; window.unallowProblem = unallowProblem; window.allowedProblemSet = allowedProblemSet; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.applyBlockPlacement = applyBlockPlacement; window.blockPlanTable = blockPlanTable; window.buildCheckWorkbook = buildCheckWorkbook; window.exportCheckExcel = exportCheckExcel; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.rebuildFixedSlots = rebuildFixedSlots; window.fixedSlotsOf = fixedSlotsOf; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.compareVersionsHTML = compareVersionsHTML; window.whatIfTargets = whatIfTargets; window.buildWhatIf = buildWhatIf; window.openWhatIf = openWhatIf; window.rebuildFromScratch = rebuildFromScratch; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves; window.gradeSuggestion = gradeSuggestion; window.sugRuleCounts = sugRuleCounts; window.sugPlacementsAfter = sugPlacementsAfter; window.sugEnrich = sugEnrich; window.sugLookahead = sugLookahead; window.sugDiffText = sugDiffText; window.showCellMarks = showCellMarks; window.cellQuickPlans = cellQuickPlans; window.clearCellMarks = clearCellMarks; window.initCellMarks = initCellMarks; window.sugSummaryFor = sugSummaryFor; window.openKouza = openKouza; window.kouzaModel = kouzaModel; window.buildKouzaWorkbook = buildKouzaWorkbook; window.kouzaSetTeachers = kouzaSetTeachers; window.kouzaCfg = kouzaCfg; window.kouzaHomeroomGuess = kouzaHomeroomGuess; window.parseKouzaWorkbook = parseKouzaWorkbook; window.kouzaImportPlan = kouzaImportPlan; window.applyKouzaImport = applyKouzaImport; window.sugAllFor = sugAllFor; window.cellMarksActive = () => _cmRun;
-      window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.planEvict = planEvict; window.jisenRule = jisenRule; window.evictSlots = evictSlots; window.evictTargets = evictTargets; window.openEvictDialog = openEvictDialog; window.buildMochiWorkbook = buildMochiWorkbook; window.parseMochiWorkbook = parseMochiWorkbook; window.mochiImportPlan = mochiImportPlan; window.mochiEntries = mochiEntries; window.parseMochiRequests = parseMochiRequests; window.mochiRequestPlan = mochiRequestPlan; window.applyMochiRequests = applyMochiRequests; window.mochiWishHits = mochiWishHits; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
+      window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.planEvict = planEvict; window.leftoverReasons = leftoverReasons; window.showLeftoverReasons = showLeftoverReasons; window.jisenRule = jisenRule; window.evictSlots = evictSlots; window.evictTargets = evictTargets; window.openEvictDialog = openEvictDialog; window.buildMochiWorkbook = buildMochiWorkbook; window.parseMochiWorkbook = parseMochiWorkbook; window.mochiImportPlan = mochiImportPlan; window.mochiEntries = mochiEntries; window.parseMochiRequests = parseMochiRequests; window.mochiRequestPlan = mochiRequestPlan; window.applyMochiRequests = applyMochiRequests; window.mochiWishHits = mochiWishHits; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;
       window.invalidateIndex = invalidateIndex;
