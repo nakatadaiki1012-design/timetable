@@ -22,8 +22,7 @@
   }
   const _maxRun = (ps) => Math.max(0, ..._runs(ps).map(([a, b]) => b - a + 1));
   function _teacherDays(P, t) {
-    const days = DAYS.filter(d => maxPeriod(d) > 0); const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {};
-    let ds = days.filter(d => (un[d] || []).length < maxPeriod(d)); if (!ds.length) ds = days;
+    const days = DAYS.filter(d => maxPeriod(d) > 0); const ds = teacherWorkDays(t, days);
     return ds.map(d => [d, _tdPeriods(P, t, d).ps.length]);
   }
   const _spread = (P, t) => { const xs = _teacherDays(P, t).map(x => x[1]); const tot = xs.reduce((a, b) => a + b, 0); return tot < 5 || xs.length < 2 ? 0 : Math.max(...xs) - Math.min(...xs); };
@@ -87,7 +86,7 @@
     const fxName = (id) => { const it = IT[id]; return (state.subjectCfg[it.subjKey] || {}).abbr || it.subj; };
     const fsKey = (id) => (IT[id].subj || '') + '|' + (IT[id].cls || []).join(',');
     const days = DAYS.filter(d => maxPeriod(d) > 0);
-    const teacherAvail = (t) => { const un = (state.teacherCfg[t] && state.teacherCfg[t].unavailable) || {}; let n = 0, all = 0; for (const d of days) for (let p = 1; p <= maxPeriod(d); p++) { all++; if (!(un[d] || []).includes(p)) n++; } return [n, all]; };
+    const teacherAvail = (t) => { let n = 0, all = 0; for (const d of days) for (let p = 1; p <= maxPeriod(d); p++) { all++; if (!isUnavailableForTeacher(t, d, p)) n++; } return [n, all]; };
     if (pr.t) {
       const t = pr.t; const ds = pr.d ? [pr.d] : days;
       for (const d of ds) {
