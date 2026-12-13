@@ -699,6 +699,7 @@ await test('🔁 一から組み直す: 違反0・はじめに置いてあった
   await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
   const r = await pg.evaluate(async () => {
     const stock0 = Object.keys(state.items).filter(id => !state.placements[id]?.day);
+    for (const id of stock0) state.items[id].keepStock = true; // 「置かないコマ」の印（.ide を読み込んだ時と同じ）
     const placed0 = Object.keys(state.items).length - stock0.length;
     const fixedNonBlock = Object.keys(state.items).filter(id => isFixedSubjectItem(state.items[id]) && !/体育/.test(state.items[id].subj) && state.placements[id]?.day).map(id => id + state.placements[id].day + state.placements[id].period).join();
     const w0 = JSON.stringify(state.settings.ruleWeights || {});
@@ -1730,6 +1731,28 @@ await test('🚪 この時間を空ける: 先生のその時間の授業を玉�
   await pg.evaluate(() => { state.ui.viewMode = 'teacher'; rerenderAll(); });
   await pg.locator('#grid tr[data-row] td[data-day]').first().click({ button: 'right' }); await pg.waitForTimeout(200);
   assert(await pg.evaluate(() => [...document.querySelectorAll('.ctx-menu *, #ctx-menu *')].some(e => /この時間を空ける/.test(e.textContent))), '右クリックのメニューに出ない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
+await test('0から作る: 配置を全部消して 🔁 一から組み直すと、在庫のコマも置く（「置かないコマ」の印のコマだけ置かない）', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    const ids = Object.keys(state.items); const keep = ids.filter(id => /参観/.test(state.items[id].subj)).slice(0, 2);
+    const keepId = keep[0] || ids.find(id => !state.placements[id]?.day) || ids[ids.length - 1];
+    state.items[keepId].keepStock = true;
+    for (const id of ids) state.placements[id] = null; invalidateIndex();
+    const t0 = performance.now();
+    const res = await rebuildFromScratch({ minutes: 0.1, reblock: true, fillMs: 3000, fillRounds: 2, leftoverMs: 300, tries: 1 });
+    let v = 0, n = 0; for (const id of ids) { const q = state.placements[id]; if (q && q.day) { n++; v += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } }
+    return { total: ids.length, n, v, keepPlaced: !!state.placements[keepId]?.day, ms: Math.round(performance.now() - t0), left: res.left };
+  });
+  assert(!r.keepPlaced, '「置かないコマ」の印のコマが置かれた');
+  assert(r.v === 0, '違反がある: ' + r.v);
+  // 架空データは、元から 27コマが置けないまま（在庫）の作り。0から作っても、元と同じくらい（340コマ以上）置ければよい
+  assert(r.n >= 340, `置けたコマが少ない ${r.n} / ${r.total}`);
+  assert(r.ms < 120000, '時間がかかりすぎ: ' + r.ms);
   assert(!pg.errs.length, pg.errs.join(' | '));
   await pg.close2();
 });

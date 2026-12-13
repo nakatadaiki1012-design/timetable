@@ -113,7 +113,9 @@
         const keep = pickKeep(ids);
         for (const id of ids) {
           if (id === keep) continue;
-          if (state.placements[id]?.locked || isFixedSubjectItem(state.items[id])) continue; // 固定は外さない
+          // ロック済みは外さない。固定科目も外さないが、固定科目どうしが重なった時は、残す方（keep）以外を外す
+          if (state.placements[id]?.locked) continue;
+          if (isFixedSubjectItem(state.items[id]) && !(isFixedSubjectItem(state.items[keep]) || state.placements[keep]?.locked)) continue;
           toStash.add(id);
         }
       };
@@ -293,6 +295,9 @@
   }
   // AI配置・提案・改善が共通で使う「置けない時間」。クラスの時限数（classPeriodOverride）もここで守る
   function isForbiddenForItem(it, day, p) { return p > maxPeriodForItem(it, day) || isForbiddenForSubject(it.subjKey, day, p) || !!eventBlocking(it, day, p) || isOutsideFixedSlot(it, day, p); }
+  // 「置かないコマ」の印（参観など。.ide を読み込んだ時に置かれていなかったコマに付く。在庫の右クリックで付け外し）
+  // 一から組み直す・残りを詰める は、この印のコマを置かない
+  function isKeepStock(id) { return !!(state.items[id] && state.items[id].keepStock); }
   function isUnavailableForTeacher(tea, day, period) {
     const tcfg = state.teacherCfg[tea] || {};
     // v43: allowedMode — only listed slots are allowed; everything else is unavailable
