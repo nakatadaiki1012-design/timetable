@@ -1892,6 +1892,29 @@ await test('出勤不可の入力: 見出しで曜日・時限をまとめて切
   await pg.close2();
 });
 
+await test('固定の時間を1か所で: 学校設定で「科目 → 曜日・時限」を書くと、改善で動かさない科目に入り、全クラスをその時間に置いて固定する', async () => {
+  const pg = await openApp();
+  // 架空の科目「テスト特活」を、クラスごとに違う先生で4クラスに作る（在庫）
+  const subj = await pg.evaluate(() => {
+    const cls = [...new Set(Object.values(state.items).flatMap(it => it.cls || []))].filter(c => /^1-\d+$/.test(c)).sort().slice(0, 4);
+    const teas = Object.keys(state.teacherCfg).slice(0, 4);
+    cls.forEach((c, i) => { const id = '__tt' + i; state.items[id] = { id, subj: 'テスト特活', subjKey: 'テスト特活', cls: [c], teas: [teas[i]], rooms: [], span: 1 }; state.placements[id] = null; });
+    invalidateIndex(); return 'テスト特活';
+  });
+  await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(300);
+  await pg.selectOption('#fs-add-subj', subj); await pg.fill('#fs-add-slots', '金6'); await pg.click('#fs-add-go'); await pg.waitForTimeout(400);
+  const r = await pg.evaluate((sj) => {
+    const ids = Object.keys(state.items).filter(id => state.items[id].subj === sj);
+    let v = 0; for (const id in state.items) { const q = state.placements[id]; if (q && q.day) v += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; }
+    return { n: ids.length, at: ids.filter(id => state.placements[id]?.day === 'Fri' && state.placements[id].period === 6).length, fixed: ids.every(id => isFixedSubjectItem(state.items[id])), slots: ids.every(id => (fixedSlotsOf(state.items[id]) || []).join() === 'Fri6'), v, inList: fixedSubjectList().includes(sj), row: !!document.querySelector(`#fixed-slots-table input[data-fs-subj="${CSS.escape(sj)}"]`) };
+  }, subj);
+  assert(r.inList && r.fixed && r.slots, '固定の科目・固定の時間にならない: ' + JSON.stringify(r));
+  assert(r.at === r.n && r.v === 0, 'その時間に置けていない／違反がある: ' + JSON.stringify(r) + ' ' + subj);
+  assert(r.row, '固定の時間の表に出ない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
