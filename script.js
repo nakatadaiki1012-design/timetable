@@ -4501,6 +4501,47 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const J2E = { '月': 'Mon', '火': 'Tue', '水': 'Wed', '木': 'Thu', '金': 'Fri', '土': 'Sat' };
     return String(text || '').normalize('NFKC').split(/[、,\s]+/).map(t => { const m = /^([月火水木金土])(\d{1,2})$/.exec(t.trim()); return m ? J2E[m[1]] + Number(m[2]) : null; }).filter(Boolean);
   }
+  // 固定の時間を1か所で入れる: 科目 → 曜日・時限。その科目を「改善で動かさない科目」に足し、全クラスの固定の時間にして、
+  // その時間に置く（ぶつかるふつうのコマは在庫へ。ロック・ほかの固定科目とぶつかる時は置かない）
+  function applyFixedTime(subj, slots) {
+    pushHistory('fixedTime');
+    const ids = Object.keys(state.items).filter(id => state.items[id].subj === subj);
+    if (!ids.length) return { placed: 0, ejected: 0, fail: [], n: 0 };
+    if (!isFixedSubjectItem(state.items[ids[0]])) state.settings.fixedSubjects = [...fixedSubjectList(), subj];
+    const fm = { ...(state.settings.fixedSlots || {}) };
+    const groups = {}; for (const id of ids) { const k = _fsKey(state.items[id]); (groups[k] ||= []).push(id); }
+    for (const k in groups) { if (slots.length) fm[k] = slots.slice(); else delete fm[k]; }
+    state.settings.fixedSlots = fm; invalidateIndex();
+    let placed = 0, ejected = 0; const fail = []; void 0;
+    if (slots.length) for (const k in groups) {
+      const list = groups[k].sort((a, b) => (state.items[b].span || 1) - (state.items[a].span || 1)); const used = new Set();
+      // もう固定の時間にあるコマはそのまま
+      for (const id of list) { const q = state.placements[id]; if (q && q.day && slots.includes(q.day + q.period) && !used.has(q.day + q.period)) used.add(q.day + q.period); }
+      for (const id of list) {
+        const it = state.items[id]; const q = state.placements[id]; const span = it.span || 1;
+        if (q && q.day && slots.includes(q.day + q.period)) continue;
+        const prev = q ? { ...q } : null; state.placements[id] = null; invalidateIndex();
+        let ok = false;
+        for (const sl of slots) {
+          if (used.has(sl)) continue; const d = sl.slice(0, 3), p0 = Number(sl.slice(3));
+          const cells = Array.from({ length: span }, (_, i) => p0 + i); if (!cells.every(p => slots.includes(d + p) || span === 1)) continue;
+          if (staticBlocks(it, d, p0).length) continue;
+          const idx = buildIndex(); const occ = new Set();
+          for (const p of cells) { for (const c of it.cls || []) (idx.cls?.[c]?.[d]?.[p] || []).forEach(x => occ.add(x)); for (const t of it.teas || []) (idx.tea?.[t]?.[d]?.[p] || []).forEach(x => occ.add(x)); for (const r of it.rooms || []) (idx.room?.[r]?.[d]?.[p] || []).forEach(x => occ.add(x)); }
+          occ.delete(id);
+          if ([...occ].some(x => state.placements[x]?.locked || isFixedSubjectItem(state.items[x]))) continue;
+          for (const x of occ) { state.placements[x] = null; ejected++; }
+          state.placements[id] = { day: d, period: p0, locked: false }; invalidateIndex();
+          if ((validatePlacement(id, d, p0, 'safe', null).blocks || []).length) { state.placements[id] = null; invalidateIndex(); continue; }
+          used.add(sl); ok = true; placed++; break;
+        }
+        // 置けなかったコマは在庫へ（固定の時間以外に残すと違反になる）。先生が全クラス同じ、などで同じ時間に置けない時
+        if (!ok) { state.placements[id] = null; invalidateIndex(); fail.push(k.split('|')[1]); }
+      }
+    }
+    invalidateIndex(); markDirty('fixedTime'); try { rerenderAll(); broadcastState(); } catch (e) { }
+    return { placed, ejected, fail, n: ids.length };
+  }
   function renderFixedSlotsTable() {
     const box = document.getElementById('fixed-slots-table'); if (!box) return;
     const m = state.settings.fixedSlots || {};
@@ -4513,14 +4554,31 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       const txt = same ? rows[0].slots.map(_jpSlot).join('、') : '';
       return `<tr><td><div class="rule-name">${escapeHtml(sj)}</div></td><td class="rule-note">${rows.length}クラス${same ? '' : '（クラスごとに違う）'}</td>
         <td>${same ? `<input type="text" data-fs-subj="${escapeAttr(sj)}" value="${escapeAttr(txt)}" style="width:140px">` : rows.map(r => `<div class="rule-note">${escapeHtml(r.cls)}：${r.slots.map(_jpSlot).join('、')}</div>`).join('')}</td></tr>`;
-    }).join('')}</tbody></table>` : '<div class="muted small">まだありません（「今の位置から作り直す」で作れます）</div>';
+    }).join('')}</tbody></table>` : '<div class="muted small">まだありません（下で科目と時間を書くか、「今の位置から作り直す」で作れます）</div>';
+    { const subjAll = [...new Set(Object.values(state.items).map(it => it.subj).filter(Boolean))].sort((a, b) => (bySubj[a] ? 0 : 1) - (bySubj[b] ? 0 : 1) || a.localeCompare(b, 'ja'));
+      const add = document.createElement('div'); add.className = 'fs-add';
+      add.innerHTML = `<b>＋ 固定の時間を足す・全クラスそろえる</b> <select id="fs-add-subj"><option value="">科目を選ぶ…</option>${subjAll.map(sj => `<option value="${escapeAttr(sj)}">${escapeHtml(sj)}${bySubj[sj] ? '（今の固定を置き換える）' : ''}</option>`).join('')}</select>
+        <input id="fs-add-slots" type="text" placeholder="例: 月4（2つなら 月4、木4）" style="width:160px"> <button id="fs-add-go" class="btn primary mini" type="button">全クラスを置いて固定にする</button>
+        <div class="note">選んだ科目を「改善で動かさない科目」に足し、全クラスの固定の時間にして、その時間に置きます。その時間にあるふつうのコマは在庫へ戻します（「🧩 残りを詰める」で置き直せます）。</div>`;
+      box.appendChild(add);
+      add.querySelector('#fs-add-go').onclick = () => {
+        const sj = add.querySelector('#fs-add-subj').value; const slots = _parseSlots(add.querySelector('#fs-add-slots').value);
+        if (!sj) { flash('科目を選んでください'); return; } if (!slots.length) { flash('「月4」のように時間を書いてください'); return; }
+        const r = applyFixedTime(sj, slots);
+        try { const fx = document.getElementById('fixed-subjects'); if (fx) fx.value = fixedSubjectList().join('、'); } catch (e) { }
+        flash(`${sj} を ${slots.map(_jpSlot).join('・')} に固定しました（置いたコマ ${r.placed} / ${r.n}${r.ejected ? `・在庫へ ${r.ejected}` : ''}${r.fail.length ? `・置けなかったクラス ${[...new Set(r.fail)].join('・')}` : ''}）`, 7000);
+        setTimeout(renderFixedSlotsTable, 0);
+      };
+    }
     box.querySelectorAll('input[data-fs-subj]').forEach(el => el.addEventListener('change', () => {
       const sj = el.dataset.fsSubj; const slots = _parseSlots(el.value);
       if (el.value.trim() && !slots.length) { flash('「月4、木4」のように書いてください'); return; }
       pushHistory('fixedSlots');
       const nm = { ...(state.settings.fixedSlots || {}) };
       for (const k of Object.keys(nm)) if (k.split('|')[0] === sj) { if (slots.length) nm[k] = slots; else delete nm[k]; }
-      state.settings.fixedSlots = nm; invalidateIndex(); markDirty('fixedSlots'); flash(`${sj} の固定の時間を ${slots.length ? slots.map(_jpSlot).join('・') : 'なし'} にしました`);
+      state.settings.fixedSlots = nm; invalidateIndex(); markDirty('fixedSlots');
+      const r = slots.length ? applyFixedTime(sj, slots) : null;
+      flash(`${sj} の固定の時間を ${slots.length ? slots.map(_jpSlot).join('・') : 'なし'} にしました${r ? `（置いたコマ ${r.placed}${r.ejected ? `・在庫へ ${r.ejected}` : ''}${r.fail.length ? `・置けなかったクラス ${[...new Set(r.fail)].join('・')}` : ''}）` : ''}`, 6000);
       setTimeout(renderFixedSlotsTable, 0);
     }));
     const rb = document.getElementById('btn-fixed-slots-rebuild');
@@ -18736,7 +18794,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.deepImprove = deepImprove; window.deepImproveUI = deepImproveUI; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.explainProblemCause = explainProblemCause; window.allowProblem = allowProblem; window.unallowProblem = unallowProblem; window.allowedProblemSet = allowedProblemSet; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.applyBlockPlacement = applyBlockPlacement; window.blockPlanTable = blockPlanTable; window.buildCheckWorkbook = buildCheckWorkbook; window.exportCheckExcel = exportCheckExcel; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.rebuildFixedSlots = rebuildFixedSlots; window.fixedSlotsOf = fixedSlotsOf; window.isMeetingItem = isMeetingItem; window.isForbiddenForItem = isForbiddenForItem; window.resolveAllDuplicatesToStock = resolveAllDuplicatesToStock; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves;
       window.validatePlacement = validatePlacement; window.ruleScore = ruleScore; window.RULE_DEFS = RULE_DEFS; window.createSugEngine = createSugEngine; window.improveByRules = improveByRules; window.ejectFill = ejectFill; window.listMeetingItems = listMeetingItems; window.compareVersionsHTML = compareVersionsHTML; window.whatIfTargets = whatIfTargets; window.buildWhatIf = buildWhatIf; window.openWhatIf = openWhatIf; window.rebuildFromScratch = rebuildFromScratch; window.searchMeetingSlots = searchMeetingSlots; window.detectBlockGroups = detectBlockGroups; window.placeBlockGroups = placeBlockGroups; window.ejectFillUI = ejectFillUI; window.improveByRulesUI = improveByRulesUI; window.isFixedSubjectItem = isFixedSubjectItem; window.isMeetingItem = isMeetingItem; window.sugChainSearch = sugChainSearch; window.chainSuggestions = chainSuggestions; window.sugIsNoChange = sugIsNoChange; window.listRuleProblems = listRuleProblems; window.solveRuleProblem = solveRuleProblem; window.openProblemSolver = openProblemSolver; window.computeSuggestionPack = computeSuggestionPack; window.simulateMoves = simulateMoves; window.gradeSuggestion = gradeSuggestion; window.sugRuleCounts = sugRuleCounts; window.sugPlacementsAfter = sugPlacementsAfter; window.sugEnrich = sugEnrich; window.sugLookahead = sugLookahead; window.sugDiffText = sugDiffText; window.showCellMarks = showCellMarks; window.cellQuickPlans = cellQuickPlans; window.clearCellMarks = clearCellMarks; window.initCellMarks = initCellMarks; window.sugSummaryFor = sugSummaryFor; window.openKouza = openKouza; window.kouzaModel = kouzaModel; window.buildKouzaWorkbook = buildKouzaWorkbook; window.kouzaSetTeachers = kouzaSetTeachers; window.kouzaCfg = kouzaCfg; window.kouzaHomeroomGuess = kouzaHomeroomGuess; window.parseKouzaWorkbook = parseKouzaWorkbook; window.kouzaImportPlan = kouzaImportPlan; window.applyKouzaImport = applyKouzaImport; window.sugAllFor = sugAllFor; window.cellMarksActive = () => _cmRun;
-      window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.planEvict = planEvict; window.parseAvailSheet = parseAvailSheet; window.exportExcelTemplate = exportExcelTemplate; window.importExcelFile = importExcelFile; window.applyAvailSheet = applyAvailSheet; window.renderTeacherSettings = renderTeacherSettings; window.leftoverReasons = leftoverReasons; window.showLeftoverReasons = showLeftoverReasons; window.jisenRule = jisenRule; window.evictSlots = evictSlots; window.evictTargets = evictTargets; window.openEvictDialog = openEvictDialog; window.buildMochiWorkbook = buildMochiWorkbook; window.parseMochiWorkbook = parseMochiWorkbook; window.mochiImportPlan = mochiImportPlan; window.mochiEntries = mochiEntries; window.parseMochiRequests = parseMochiRequests; window.mochiRequestPlan = mochiRequestPlan; window.applyMochiRequests = applyMochiRequests; window.mochiWishHits = mochiWishHits; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
+      window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.planEvict = planEvict; window.parseAvailSheet = parseAvailSheet; window.fixedSubjectList = fixedSubjectList; window.applyFixedTime = applyFixedTime; window.exportExcelTemplate = exportExcelTemplate; window.importExcelFile = importExcelFile; window.applyAvailSheet = applyAvailSheet; window.renderTeacherSettings = renderTeacherSettings; window.leftoverReasons = leftoverReasons; window.showLeftoverReasons = showLeftoverReasons; window.jisenRule = jisenRule; window.evictSlots = evictSlots; window.evictTargets = evictTargets; window.openEvictDialog = openEvictDialog; window.buildMochiWorkbook = buildMochiWorkbook; window.parseMochiWorkbook = parseMochiWorkbook; window.mochiImportPlan = mochiImportPlan; window.mochiEntries = mochiEntries; window.parseMochiRequests = parseMochiRequests; window.mochiRequestPlan = mochiRequestPlan; window.applyMochiRequests = applyMochiRequests; window.mochiWishHits = mochiWishHits; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;
       window.invalidateIndex = invalidateIndex;
