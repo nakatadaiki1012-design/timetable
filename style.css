@@ -7572,3 +7572,4 @@ body.kouza-open #modal.show { z-index: 9600; }
 .mini-cal th.mc-head, .mini-cal th.mc-all { cursor: pointer; user-select: none; } .mini-cal th.mc-head:hover, .mini-cal th.mc-all:hover { background: #dbeafe; } .mini-cal td { user-select: none; } .mc-tip { color: #64748b; font-size: 11px; }
 .tea-copy-from { margin: 2px 0 4px; font-size: 12px; max-width: 100%; }
 .fs-add { margin-top: 8px; padding: 8px; border: 1px dashed #93c5fd; border-radius: 8px; background: #f8fafc; font-size: 13px; } .fs-add select, .fs-add input { margin: 0 4px; }
+.bp-manual { margin-top: 8px; font-size: 13px; } .bp-manual summary { cursor: pointer; font-weight: 700; color: #1e3a8a; } .bp-man-g { margin: 6px 0; } .bp-man-list { display: flex; flex-wrap: wrap; gap: 2px 12px; max-height: 140px; overflow: auto; padding: 4px; border: 1px solid #e2e8f0; border-radius: 6px; } .bp-man-list label { white-space: nowrap; font-size: 12px; }

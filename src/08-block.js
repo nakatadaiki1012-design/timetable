@@ -20,11 +20,17 @@
       const mk = it.subj + '|' + (it.cls || []).join(',');
       ((byGrade[g] ||= {})[mk] ||= []).push(id);
     }
+    // 手で組んだグループ（学年ごとに「科目|クラス」の一覧。プロジェクトに保存）があれば、キーワードで見つけたものより優先する
+    const man = (state.settings && state.settings.blockManual) || {};
+    for (const g of Object.keys(man)) {
+      const keys = man[g] || []; if (!keys.length) continue; byGrade[g] = {};
+      for (const id in IT) { const it = IT[id]; if ((it.span || 1) !== 1) continue; const mk = it.subj + '|' + (it.cls || []).join(','); if (keys.includes(mk)) (byGrade[g][mk] ||= []).push(id); }
+    }
     const out = [];
     for (const g of Object.keys(byGrade).sort()) {
       const members = Object.entries(byGrade[g]).sort((a, b) => a[0].localeCompare(b[0], 'ja')).map(([k, ids]) => { const subj = k.split('|')[0], cls = k.split('|')[1]; const sh = subj.replace(/^[0-9０-９]+\s*年?\s*/, '').replace(new RegExp(_normName(keyword)), '') || cls.split(',').map(c => c.split('-')[1] || c).join(''); return { key: k, label: subj + '（' + cls + '）', short: sh || subj, ids }; });
       const ns = [...new Set(members.map(m => m.ids.length))];
-      out.push({ grade: g, members, n: Math.min(...members.map(m => m.ids.length)), ok: members.length >= 2 && ns.length === 1, why: members.length < 2 ? 'グループが1つだけ' : ns.length > 1 ? `週の回数がそろっていません（${members.map(m => m.ids.length).join('・')}）` : '' });
+      out.push({ manual: !!(man[g] && man[g].length), grade: g, members, n: Math.min(...members.map(m => m.ids.length)), ok: members.length >= 2 && ns.length === 1, why: members.length < 2 ? 'グループが1つだけ' : ns.length > 1 ? `週の回数がそろっていません（${members.map(m => m.ids.length).join('・')}）` : '' });
     }
     return out;
   }
@@ -142,9 +148,20 @@
   async function openBlockPlacer() {
     const kwSaved = (state.settings.blockKeyword || '体育');
     const gset = () => (state.settings.blockGradeOpts ||= {}); // 学年ごとの設定 {1:{on, reverse, lunchOk}}
+    // 手で組む: 学年ごとに、その学年の授業（科目|クラス）を選ぶ。キーワードに合う授業を上に出す
+    const manualHTML = (kw, gs) => {
+      const man = state.settings.blockManual || {}; const nk = _normName(kw || '');
+      const grades = [...new Set(Object.values(state.items).flatMap(it => it.cls || []).map(c => classGradeOf(c)).filter(Boolean))].sort();
+      return `<details class="bp-manual"><summary>✎ グループを手で組む（科目名で見つからない時）</summary><div class="bp-note">学年ごとに、1つのグループにする授業（科目・クラス）に印を付けます。印を付けた学年は、キーワードではなく、この組み方を使います。プロジェクトに保存されます。</div>${grades.map(g => {
+        const cur = new Set(man[g] && man[g].length ? man[g] : ((gs.find(x => x.grade === g) || {}).members || []).map(m => m.key));
+        const cand = {}; for (const id in state.items) { const it = state.items[id]; if ((it.span || 1) !== 1 || classGradeOf((it.cls || [])[0] || '') !== g) continue; const k = it.subj + '|' + (it.cls || []).join(','); cand[k] = (cand[k] || 0) + 1; }
+        const keys = Object.keys(cand).sort((a, b) => (_normName(b).includes(nk) ? 1 : 0) - (_normName(a).includes(nk) ? 1 : 0) || a.localeCompare(b, 'ja', { numeric: true }));
+        return `<div class="bp-man-g"><b>${escapeHtml(g)}年</b>${man[g] && man[g].length ? ` <button class="btn secondary mini" data-man-reset="${escapeAttr(g)}" type="button">キーワードに戻す</button>` : ''}<div class="bp-man-list">${keys.map(k => `<label><input type="checkbox" data-man-g="${escapeAttr(g)}" value="${escapeAttr(k)}" ${cur.has(k) ? 'checked' : ''}>${escapeHtml(k.split('|')[0])}（${escapeHtml(k.split('|')[1])}・週${cand[k]}）</label>`).join('')}</div></div>`;
+      }).join('')}</details>`;
+    };
     const render = (kw) => {
       const gs = detectBlockGroups(kw);
-      return gs.length ? gs.map((g, i) => { const o = gset()[g.grade] || {}; return `<div class="bp-g ${g.ok ? '' : 'ng'}"><label><input type="checkbox" data-g="${i}" ${g.ok && o.on !== false ? 'checked' : ''} ${g.ok ? '' : 'disabled'}><b>${g.grade}年</b> 週${g.n}日 × ${g.members.length}グループ：${g.members.map(m => escapeHtml(m.label)).join(' → ')}</label>${g.why ? `<span class="bp-why">（${escapeHtml(g.why)}）</span>` : ''}${g.ok ? `<span class="bp-opt"><label><input type="checkbox" data-rev="${g.grade}" ${o.reverse !== false ? 'checked' : ''}>日ごとに順番を逆にする</label><label><input type="checkbox" data-lunch="${g.grade}" ${o.lunchOk !== false ? 'checked' : ''}>昼休みをまたいでよい</label></span>` : ''}</div>`; }).join('') : '<div class="muted">対象のコマが見つかりません</div>';
+      return (gs.length ? gs.map((g, i) => { const o = gset()[g.grade] || {}; return `<div class="bp-g ${g.ok ? '' : 'ng'}"><label><input type="checkbox" data-g="${i}" ${g.ok && o.on !== false ? 'checked' : ''} ${g.ok ? '' : 'disabled'}><b>${g.grade}年</b> 週${g.n}日 × ${g.members.length}グループ：${g.members.map(m => escapeHtml(m.label)).join(' → ')}</label>${g.why ? `<span class="bp-why">（${escapeHtml(g.why)}）</span>` : ''}${g.ok ? `<span class="bp-opt"><label><input type="checkbox" data-rev="${g.grade}" ${o.reverse !== false ? 'checked' : ''}>日ごとに順番を逆にする</label><label><input type="checkbox" data-lunch="${g.grade}" ${o.lunchOk !== false ? 'checked' : ''}>昼休みをまたいでよい</label></span>` : ''}</div>`; }).join('') : '<div class="muted">対象のコマが見つかりません（下の「グループを手で組む」で選べます）</div>') + manualHTML(kw, gs);
     };
     showModalHTML('🏃 グループを連続配置（体育ブロックなど）', `<div class="bp-wrap">
       <div class="bp-note">学年ごとのグループを、同じ日に続けた時限へ置きます。日ごとに順番を逆にします（準備と片付けの当番が入れ替わるように）。<br>ほかのコマ・固定コマとはぶつけず、ルールの点数と昼休みまたぎが一番小さい並べ方を選びます。置いたコマはロックします。</div>
@@ -153,7 +170,9 @@
       <div class="bp-row"><button id="bp-run" class="btn primary" type="button">連続配置する</button><span id="bp-msg" class="small"></span></div><div id="bp-result"></div></div>`, null, '閉じる', null, () => {
       const kwEl = document.getElementById('bp-kw'); const list = document.getElementById('bp-list');
       kwEl.oninput = () => { list.innerHTML = render(kwEl.value); };
+      list.addEventListener('click', (ev) => { const b = ev.target.closest && ev.target.closest('[data-man-reset]'); if (!b) return; const man = (state.settings.blockManual ||= {}); delete man[b.dataset.manReset]; markDirty('blockManual'); const open = true; list.innerHTML = render(kwEl.value); if (open) list.querySelector('.bp-manual').open = true; });
       list.addEventListener('change', (ev) => { const t = ev.target; const gs0 = gset();
+        if (t.dataset.manG) { const g = t.dataset.manG; const man = (state.settings.blockManual ||= {}); man[g] = [...list.querySelectorAll(`input[data-man-g="${CSS.escape(g)}"]:checked`)].map(x => x.value); if (!man[g].length) delete man[g]; markDirty('blockManual'); list.innerHTML = render(kwEl.value); list.querySelector('.bp-manual').open = true; return; }
         if (t.dataset.g != null) { const g = detectBlockGroups(kwEl.value)[+t.dataset.g]; if (g) (gs0[g.grade] ||= {}).on = t.checked; }
         if (t.dataset.rev) (gs0[t.dataset.rev] ||= {}).reverse = t.checked;
         if (t.dataset.lunch) (gs0[t.dataset.lunch] ||= {}).lunchOk = t.checked;
