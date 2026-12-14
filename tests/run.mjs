@@ -1934,6 +1934,29 @@ await test('Excel様式の2連: 書き方に「2時間続きの回数」と書�
   await pg.close2();
 });
 
+await test('体育ブロックを手で組む: 科目名がキーワードに合わなくても、連続配置の画面で学年ごとに授業を選んでグループにでき、保存されて連続配置できる', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  // 1年の体育を、キーワード「体育」に合わない名前（ほたい）にする
+  const auto = await pg.evaluate(() => detectBlockGroups('体育').find(g => g.grade === '1').members.map(m => m.ids.slice().sort().join()).sort().join('/'));
+  const keys = await pg.evaluate(() => { const ks = new Set(); for (const id in state.items) { const it = state.items[id]; if (it.subj === '体育' && /^1-/.test(it.cls[0])) { it.subj = 'ほたい'; it.subjKey = 'ほたい'; ks.add('ほたい|' + it.cls.join(',')); } } invalidateIndex(); return [...ks]; });
+  await pg.evaluate(() => openBlockPlacer()); await pg.waitForTimeout(300);
+  const before = await pg.evaluate(() => detectBlockGroups('体育').map(g => g.grade));
+  await pg.evaluate(() => { document.querySelector('.bp-manual').open = true; });
+  for (const k of keys) { await pg.locator(`input[data-man-g="1"][value="${k}"]`).check(); await pg.waitForTimeout(80); }
+  const r = await pg.evaluate(() => { const g = detectBlockGroups('体育').find(x => x.grade === '1'); return { same: g.members.map(m => m.ids.slice().sort().join()).sort().join('/'), saved: (state.settings.blockManual || {})['1'] || [], ok: g && g.ok, n: g && g.members.length, manual: g && g.manual, row: /1年/.test(document.getElementById('bp-list').textContent) }; });
+  await pg.locator('#bp-list input[data-g]').evaluateAll(els => els.forEach(e => { e.checked = /1年/.test(e.closest('label').textContent); }));
+  await pg.click('#bp-run'); await pg.waitForFunction(() => /✓|✖/.test(document.getElementById('bp-msg').textContent), null, { timeout: 60000 });
+  const msg = await pg.evaluate(() => document.getElementById('bp-msg').textContent);
+  assert(!before.includes('1'), 'はじめから見つかっている（テストの前提が違う）');
+  assert(r.saved.length === keys.length && r.ok && r.n === keys.length && r.manual, '手で組んだグループにならない: ' + JSON.stringify(r));
+  assert(r.same === auto, '手で組んだグループが、名前で見つけた時と同じコマにならない');
+  // 見本データは、もとの名前でも連続配置の並べ方が無い作り。手で組んだグループで探したこと（1年）を確かめる
+  assert(/1年/.test(msg), '手で組んだグループで連続配置を探していない: ' + msg);
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
