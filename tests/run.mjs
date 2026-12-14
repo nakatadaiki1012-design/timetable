@@ -1957,6 +1957,51 @@ await test('体育ブロックを手で組む: 科目名がキーワードに合
   await pg.close2();
 });
 
+await test('0から作る流れ: Excel様式（授業＋先生の出勤）を取り込み → 学年の時限数 → 固定の時間 → 🔁 一から組み直す で、全コマ配置・違反0・決まりを守る', async () => {
+  const pg = await openApp({ load: false });
+  await pg.evaluate(() => document.getElementById('tab-input').click()); await pg.waitForTimeout(300);
+  // 1. Excel様式に書いた架空の授業（4クラス・2学年）と、先生の出勤（先生K1は水曜を1日出勤不可）を取り込む
+  await pg.evaluate(async () => {
+    const rows = [['クラス', '科目', '教科', '教員', '教室', '週コマ数', '2連']];
+    for (const c of ['1-1', '1-2', '2-1', '2-2']) { const g = c[0];
+      rows.push([c, 'テスト国語', '国語', '先生K' + g, '', 4, ''], [c, 'テスト数学', '数学', '先生M' + g, '', 4, ''], [c, 'テスト英語', '英語', '先生E' + g, '', 4, ''],
+        [c, 'テスト理科', '理科', '先生S' + g, '', 3, ''], [c, 'テスト社会', '社会', '先生H' + g, '', 3, ''], [c, 'テスト体育', '保健体育', '先生P' + g, '', 2, ''],
+        [c, 'テスト家庭', '家庭', '先生F1', '', 1, '○'], [c, 'LHR', '特活', '先生T' + c.replace('-', ''), '', 1, '']); }
+    const days = DAYS.filter(d => maxPeriod(d) > 0); const head = ['先生', ...days.flatMap(d => Array.from({ length: maxPeriod(d) }, (_, i) => DAYJP[d] + (i + 1)))];
+    const av = [head, ['先生K1', ...head.slice(1).map(h => h[0] === '水' ? '×' : '')]];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'コマ入力'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(av), '先生の出勤');
+    await importExcelFile(new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], 'zero.xlsx')); await new Promise(r => setTimeout(r, 300));
+    document.getElementById('modal-ok').click(); await new Promise(r => setTimeout(r, 300));
+    reflectRawToItems({ keepSelection: true });
+  });
+  // 2. 学年の時限数（2年だけ月曜を1時間少なく）を、学校設定の表で入れる
+  await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(300);
+  const monMax = await pg.evaluate(() => maxPeriod('Mon'));
+  const g2 = pg.locator('#class-periods-table input[data-grade="2"][data-day="Mon"]'); await g2.fill(String(monMax - 1)); await g2.press('Tab'); await pg.waitForTimeout(300);
+  // 3. 固定の時間（LHR → 木4）を、学校設定の1か所で入れる
+  await pg.selectOption('#fs-add-subj', 'LHR'); await pg.fill('#fs-add-slots', '木4'); await pg.click('#fs-add-go'); await pg.waitForTimeout(400);
+  // 4. 🔁 一から組み直す（短い時間）
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async (monMax) => {
+    const ids = Object.keys(state.items); const n0 = ids.length;
+    const res = await rebuildFromScratch({ minutes: 0.1, reblock: false, fillMs: 4000, fillRounds: 3, leftoverMs: 500, tries: 2 });
+    let v = 0, placed = 0; for (const id of ids) { const q = state.placements[id]; if (q && q.day) { placed++; v += (validatePlacement(id, q.day, q.period, 'safe', null).blocks || []).length; } }
+    const P = (id) => state.placements[id] || {}; const IT = state.items;
+    const lhrOk = ids.filter(id => IT[id].subj === 'LHR').every(id => P(id).day === 'Thu' && P(id).period === 4);
+    const g2Mon = ids.filter(id => /^2-/.test(IT[id].cls[0]) && P(id).day === 'Mon' && P(id).period + (IT[id].span || 1) - 1 > monMax - 1).length;
+    const k1Wed = ids.filter(id => (IT[id].teas || []).includes('先生K1') && P(id).day === 'Wed').length;
+    return { n0, placed, v, lhrOk, g2Mon, k1Wed, unav: (state.teacherCfg['先生K1'].unavailable.Wed || []).length, left: res && res.left };
+  }, monMax);
+  assert(r.n0 >= 80 && r.unav >= 5, '取り込みがおかしい: ' + JSON.stringify(r));
+  assert(r.placed === r.n0, `全コマ置けていない ${r.placed} / ${r.n0}`);
+  assert(r.v === 0, '違反がある: ' + r.v);
+  assert(r.lhrOk, '固定の時間（LHR 木4）を守っていない');
+  assert(r.g2Mon === 0, '学年の時限数（2年の月曜）を守っていない');
+  assert(r.k1Wed === 0, '先生の出勤不可（K1 の水曜）を守っていない');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
