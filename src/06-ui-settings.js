@@ -741,7 +741,8 @@
           <span class="muted small">${cfg.allowedMode ? '（緑○=出勤可、それ以外は不可）' : '（赤×=出勤不可コマ）'}</span>
         </div>
         <div>
-          <div class="muted small" style="margin-bottom:2px">${cfg.allowedMode ? '出勤可能コマ（○）' : '出勤不可コマ（×）'}</div>
+          <div class="muted small" style="margin-bottom:2px">${cfg.allowedMode ? '出勤可能コマ（○）' : '出勤不可コマ（×）'}　<span class="mc-tip">曜日・時限の見出しを押すとまとめて切り替え。マスはなぞって塗れます</span></div>
+          <select class="tea-copy-from mini-input" title="ほかの先生の出勤の設定（出勤不可・出勤可能指定）を写します"><option value="">ほかの先生と同じにする…</option>${keys.filter(k => k !== key).map(k => `<option value="${escapeAttr(k)}">${escapeHtml(k)}</option>`).join('')}</select>
           ${cfg.allowedMode
             ? miniCalendarHTML('tea', key, cfg.allowedSlots || {}, true)
             : miniCalendarHTML('tea', key, cfg.unavailable || {})
@@ -762,6 +763,7 @@
         markDirty('tea');
         renderTeacherSettings(); // re-render card to swap calendar type
       };
+      card.querySelector('.tea-copy-from').onchange = (ev) => { const from = state.teacherCfg[ev.target.value]; if (!from) return; pushHistory('teaCopyAvail'); cfg.unavailable = JSON.parse(JSON.stringify(from.unavailable || {})); cfg.allowedMode = !!from.allowedMode; cfg.allowedSlots = JSON.parse(JSON.stringify(from.allowedSlots || {})); markDirty('tea'); invalidateIndex(); flash(`${key} の出勤を ${ev.target.value} と同じにしました`); renderTeacherSettings(); };
       if (cfg.allowedMode) {
         bindMiniCalendar(card, 'tea-allow', key, 'allowedSlots', true);
       } else {
@@ -771,13 +773,14 @@
     }
   }
 
+  // 小さなカレンダー（先生の出勤不可・出勤可能、科目の禁止・許可）。
+  //   曜日の見出しを押すとその曜日を全部、時限の見出しを押すとその時限を全曜日、まとめて切り替える。マスはなぞってまとめて塗れる
   function miniCalendarHTML(type, key, map, isAllowMode = false) {
-    // 5 x maxPeriod
     const maxP = Math.max(...DAYS.map(d => maxPeriod(d)));
-    const head = `<table class="mini-cal"><thead><tr><th></th>${DAYS.map(d => `<th>${DAYJP[d]}</th>`).join('')}</tr></thead><tbody>`;
+    const head = `<table class="mini-cal"><thead><tr><th class="mc-all" title="全部を切り替える">全</th>${DAYS.map(d => `<th class="mc-head" data-colday="${d}" title="${DAYJP[d]}曜を全部切り替える">${DAYJP[d]}</th>`).join('')}</tr></thead><tbody>`;
     let body = '';
     for (let p = 1; p <= maxP; p++) {
-      body += `<tr><th>${p}</th>`;
+      body += `<tr><th class="mc-head" data-rowp="${p}" title="${p}限を全曜日切り替える">${p}</th>`;
       for (const d of DAYS) {
         const exists = (map?.[d] || []).includes(p);
         const disabled = p > maxPeriod(d);
@@ -791,24 +794,33 @@
     return head + body;
   }
   function bindMiniCalendar(root, type, key, field, isAllowMode = false) {
-    root.querySelectorAll('td[data-day]').forEach(td => {
-      td.onclick = () => {
-        if (td.classList.contains('disabled')) return;
-        pushHistory('miniCal');
-        const d = td.dataset.day; const p = parseInt(td.dataset.p, 10);
-        const cfg = (type === 'subj' || type === 'subj-allow') ? state.subjectCfg[key]
-          : state.teacherCfg[key]; // tea, tea-allow, tea-break all point to teacherCfg
-        cfg[field] ??= {};
-        cfg[field][d] ??= [];
-        const arr = cfg[field][d];
-        const i = arr.indexOf(p);
-        if (i >= 0) arr.splice(i, 1); else arr.push(p);
-        arr.sort((a, b) => a - b);
-        markDirty('miniCal');
-        rerenderAll();
-        broadcastState();
-      };
+    const cal = root.querySelector('table.mini-cal'); if (!cal) return;
+    const onCls = isAllowMode ? 'allowed' : 'on'; const mark = isAllowMode ? '○' : '×';
+    const cfgOf = () => (type === 'subj' || type === 'subj-allow') ? state.subjectCfg[key] : state.teacherCfg[key]; // tea, tea-allow, tea-break は teacherCfg
+    const cells = () => [...cal.querySelectorAll('td[data-day]')].filter(td => !td.classList.contains('disabled'));
+    const isOn = (td) => td.classList.contains(onCls);
+    let started = false;
+    const begin = () => { if (!started) { pushHistory('miniCal'); started = true; } };
+    const setCell = (td, on) => {
+      if (isOn(td) === on) return;
+      const cfg = cfgOf(); cfg[field] ??= {}; const d = td.dataset.day, p = parseInt(td.dataset.p, 10);
+      const arr = (cfg[field][d] ??= []); const i = arr.indexOf(p);
+      if (on && i < 0) arr.push(p); if (!on && i >= 0) arr.splice(i, 1); arr.sort((a, b) => a - b);
+      td.classList.toggle(onCls, on); td.textContent = on ? mark : '';
+    };
+    const finish = () => { if (!started) return; started = false; markDirty('miniCal'); setTimeout(() => { rerenderAll(); broadcastState(); }, 0); };
+    const toggleGroup = (list) => { if (!list.length) return; begin(); const on = !list.every(isOn); for (const td of list) setCell(td, on); finish(); };
+    cal.querySelectorAll('th[data-colday]').forEach(th => th.onclick = () => toggleGroup(cells().filter(td => td.dataset.day === th.dataset.colday)));
+    cal.querySelectorAll('th[data-rowp]').forEach(th => th.onclick = () => toggleGroup(cells().filter(td => td.dataset.p === th.dataset.rowp)));
+    const all = cal.querySelector('th.mc-all'); if (all) all.onclick = () => toggleGroup(cells());
+    // なぞって塗る: 押したマスの反対の状態で、なぞったマスをそろえる
+    let paint = null;
+    cal.querySelectorAll('td[data-day]').forEach(td => {
+      td.onmousedown = (ev) => { if (td.classList.contains('disabled') || ev.button !== 0) return; ev.preventDefault(); begin(); paint = !isOn(td); setCell(td, paint); };
+      td.onmouseenter = () => { if (paint == null || td.classList.contains('disabled')) return; setCell(td, paint); };
     });
+    const up = () => { if (paint == null) return; paint = null; finish(); };
+    cal.addEventListener('mouseup', up); cal.addEventListener('mouseleave', () => { if (paint != null) up(); });
   }
 
   /* =======================

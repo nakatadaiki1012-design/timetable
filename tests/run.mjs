@@ -1856,6 +1856,42 @@ await test('置けていないコマを点数に入れる: 在庫1コマ＝1000�
   await pg.close2();
 });
 
+await test('出勤不可の入力: 見出しで曜日・時限をまとめて切り替え、なぞって塗れ、ほかの先生と同じにでき、Excel の「先生の出勤」で取り込める', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-teacher').click()); await pg.waitForTimeout(400);
+  const card = pg.locator('#teacher-content .card, .card:has(.tea-allowed-chk)').filter({ has: pg.locator('table.mini-cal') }).first();
+  const tea = (await card.locator('h3').textContent()).trim();
+  await pg.evaluate((t) => { const c = state.teacherCfg[t]; c.allowedMode = false; c.unavailable = {}; }, tea);
+  await pg.evaluate(() => renderTeacherSettings()); await pg.waitForTimeout(200);
+  const cal = () => pg.locator(`.card:has(h3:text-is("${tea}")) table.mini-cal`);
+  await cal().locator('th[data-colday="Wed"]').click(); await pg.waitForTimeout(250);
+  const wed = await pg.evaluate((t) => (state.teacherCfg[t].unavailable.Wed || []).length, tea);
+  await cal().locator('th[data-rowp="1"]').click(); await pg.waitForTimeout(250);
+  const p1 = await pg.evaluate((t) => DAYS.filter(d => maxPeriod(d) > 0).every(d => (state.teacherCfg[t].unavailable[d] || []).includes(1)), tea);
+  // なぞって塗る: 金2 → 金4
+  const a = cal().locator('td[data-day="Fri"][data-p="2"]'), b = cal().locator('td[data-day="Fri"][data-p="4"]');
+  const ba = await a.boundingBox(), bb = await b.boundingBox();
+  await pg.mouse.move(ba.x + 5, ba.y + 5); await pg.mouse.down(); await pg.mouse.move(ba.x + 5, bb.y + 5, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(250);
+  const fri = await pg.evaluate((t) => (state.teacherCfg[t].unavailable.Fri || []).join(), tea);
+  // ほかの先生と同じにする
+  const other = await pg.evaluate((t) => Object.keys(state.teacherCfg).find(k => k !== t), tea);
+  await pg.locator(`.card:has(h3:text-is("${other}")) select.tea-copy-from`).selectOption(tea); await pg.waitForTimeout(250);
+  const copied = await pg.evaluate(([t, o]) => JSON.stringify(state.teacherCfg[t].unavailable) === JSON.stringify(state.teacherCfg[o].unavailable), [tea, other]);
+  // Excel: 先生の出勤のシートで取り込む
+  const r = await pg.evaluate(async ([t]) => {
+    const days = DAYS.filter(d => maxPeriod(d) > 0); const head = ['先生', ...days.flatMap(d => Array.from({ length: maxPeriod(d) }, (_, i) => DAYJP[d] + (i + 1)))];
+    const row = [t, ...head.slice(1).map(h => h === '火3' || h === '火4' ? '×' : '')];
+    const ok = parseAvailSheet([head, row, ['（例）佐藤', '×']]); applyAvailSheet(ok);
+    return { tue: (state.teacherCfg[t].unavailable.Tue || []).join(), others: Object.keys(state.teacherCfg[t].unavailable).filter(d => d !== 'Tue').length, n: ok.list.length };
+  }, [tea]);
+  assert(wed >= 6 && p1, '見出しでまとめて切り替えられない: ' + JSON.stringify({ wed, p1 }));
+  assert(fri.split(',').includes('2') && fri.split(',').includes('3') && fri.split(',').includes('4'), 'なぞって塗れない: ' + fri);
+  assert(copied, 'ほかの先生と同じにできない');
+  assert(r.n === 1 && r.tue === '3,4' && r.others === 0, 'Excel の先生の出勤が取り込めない: ' + JSON.stringify(r));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
