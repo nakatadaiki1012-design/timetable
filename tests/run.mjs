@@ -1915,6 +1915,25 @@ await test('固定の時間を1か所で: 学校設定で「科目 → 曜日・
   await pg.close2();
 });
 
+await test('Excel様式の2連: 書き方に「2時間続きの回数」と書いてあり、取り込みの確認に「2連 ○行（○時間）」と、2以上の時の注意が出る', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-input').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(async () => {
+    const aoa = [['クラス', '科目', '教科', '教員', '教室', '週コマ数', '2連'], ['1-1', 'テスト家庭', '家庭', '先生A1', '', '1', '○'], ['1-2', 'テスト家庭', '家庭', '先生A1', '', '2', '○'], ['1-1', 'テスト国語', '国語', '先生A2', '', '3', '']];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'コマ入力');
+    const f = new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], 't.xlsx');
+    await importExcelFile(f); await new Promise(r => setTimeout(r, 300));
+    const msg = document.getElementById('modal-msg').innerText.replace(/\s+/g, ' ');
+    document.getElementById('modal-cancel').click();
+    return { msg, note: XL_COLS.find(c => c.k === 'count').note };
+  });
+  assert(/2時間続きの回数/.test(r.note), '週コマ数の説明に書いていない');
+  assert(/2連 2 行＝6 時間/.test(r.msg), '確認に 2連 の行と時間が出ない: ' + r.msg.slice(0, 200));
+  assert(/2連の行で週コマ数が2以上の行が 1 行/.test(r.msg), '2以上の注意が出ない: ' + r.msg.slice(0, 300));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

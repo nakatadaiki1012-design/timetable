@@ -166,8 +166,8 @@
     { k: 'dept', h: '教科', w: 10, alias: ['教科'], note: '国語・数学など（色分けに使う。空でもよい）' },
     { k: 'tea', h: '教員', w: 16, alias: ['教員', '先生', '担当', '担当者', '教員名'], note: '複数の時は「佐藤,鈴木」のようにカンマで区切る' },
     { k: 'room', h: '教室', w: 12, alias: ['教室', '場所'], note: '空でもよい' },
-    { k: 'count', h: '週コマ数', w: 9, alias: ['週コマ数', 'コマ数', '時数', '週時数', '単位数'], note: '週に何コマあるか（空なら1）' },
-    { k: 'dbl', h: '2連', w: 6, alias: ['2連', '２連', '2時間続き', '連続'], note: '2時間続きの授業は ○' },
+    { k: 'count', h: '週コマ数', w: 9, alias: ['週コマ数', 'コマ数', '時数', '週時数', '単位数'], note: '週に何コマあるか（空なら1）。2連の行は「2時間続きの回数」を書く（週1回の2時間続きなら 1。2 と書くと週4時間になる）' },
+    { k: 'dbl', h: '2連', w: 6, alias: ['2連', '２連', '2時間続き', '連続'], note: '2時間続きの授業は ○（週コマ数には、2時間続きの回数を書く）' },
     { k: 'parallel', h: '並列', w: 6, alias: ['並列', '同時展開'], note: '同じ時間に並べて開く授業は ○' },
     { k: 'subjAbbr', h: '科目略', w: 10, alias: ['科目略', '科目略称', '略称'], note: 'コマに出す短い名前（空なら自動）' },
     { k: 'teaAbbr', h: '教員略', w: 10, alias: ['教員略', '教員略称'], note: '空なら自動' },
@@ -205,6 +205,7 @@
         ['3. 取り込む前に、行数・クラス数・先生の数・気になる点の確認が出ます。'],
         ['・「（例）」で始まる行は見本です。取り込まれません（消しても残してもかまいません）。'],
         ['・列の順番は入れ替えてもかまいません。見出しの名前で判断します。'],
+        ['・2連（2時間続き）の行の「週コマ数」は、2時間続きの回数です。週1回の2時間続き（週2時間）なら 1、週2回（週4時間）なら 2 と書きます。'],
         ['・後で直して取り込み直す時は「置き換える」を選ぶと、クラスと科目が同じ行の配置はそのまま残ります。'],
         ['・「先生の出勤」のシート: 先生の名前の行に、授業を入れられない時間（例: 月1）のマスに × を書きます。空欄は出勤できる時間です。書いた先生だけ、出勤の設定を置き換えます。'],
         [''], ['列の説明'], ['列', '書くこと'],
@@ -265,13 +266,17 @@
     const noTea = rows.filter(r => !r.tea).length; if (noTea) warns.push(`先生が空の行が ${noTea} 行あります`);
     const seen = new Map(); let dup = 0;
     for (const r of rows) { const k = r.cls + '|' + r.subj + '|' + r.tea; if (seen.has(k)) dup++; seen.set(k, 1); } if (dup) warns.push(`クラス・科目・先生が同じ行が ${dup} 組あります（分けて書いた場合は問題ありません）`);
+    // 2連の行: 週コマ数は「2時間続きの回数」。2以上は、2時間と思って書いた書き間違いのことが多い
+    const dblRows = rows.filter(r => r.dbl); const dblHours = dblRows.reduce((a, r) => a + r.count * 2, 0);
+    const dblBig = dblRows.filter(r => r.count >= 2);
+    if (dblBig.length) warns.push(`2連の行で週コマ数が2以上の行が ${dblBig.length} 行あります（例: ${dblBig.slice(0, 3).map(r => `${r.cls} ${r.subj}＝${r.count}回・週${r.count * 2}時間`).join('、')}）。週コマ数は2時間続きの「回数」です。週1回の2時間続きなら 1 にしてください`);
     const perCls = {}; for (const r of rows) for (const c of splitList(r.cls)) perCls[c] = (perCls[c] || 0) + r.count * (r.dbl ? 2 : 1);
     const cap = DAYS.reduce((a, d) => a + maxPeriod(d), 0);
     const over = Object.entries(perCls).filter(([, n]) => n > cap).map(([c, n]) => `${c}（${n}コマ）`); if (over.length) warns.push(`週のコマ数（${cap}）を超えるクラス: ${over.slice(0, 6).join('、')}`);
     const avail = availAoa ? parseAvailSheet(availAoa) : null;
     if (avail && avail.warns.length) warns.push(...avail.warns);
     const has = (state.rawRows || []).length;
-    const html = `<div style="line-height:1.8"><b>${escapeHtml(file.name)}</b><br>授業 <b>${rows.length}</b> 行 ／ クラス <b>${clsSet.size}</b> ／ 先生 <b>${teaSet.size}</b> 人 ／ 週の合計 <b>${koma}</b> コマ${avail && avail.list.length ? `<br>先生の出勤 <b>${avail.list.length}</b> 人（× ${avail.list.reduce((n, x) => n + Object.values(x.unavailable).reduce((m, a) => m + a.length, 0), 0)} マス）` : ''}`
+    const html = `<div style="line-height:1.8"><b>${escapeHtml(file.name)}</b><br>授業 <b>${rows.length}</b> 行 ／ クラス <b>${clsSet.size}</b> ／ 先生 <b>${teaSet.size}</b> 人 ／ 週の合計 <b>${koma}</b> コマ${dblRows.length ? `（うち 2連 <b>${dblRows.length}</b> 行＝<b>${dblHours}</b> 時間）` : ''}${avail && avail.list.length ? `<br>先生の出勤 <b>${avail.list.length}</b> 人（× ${avail.list.reduce((n, x) => n + Object.values(x.unavailable).reduce((m, a) => m + a.length, 0), 0)} マス）` : ''}`
       + (warns.length ? `<div style="margin-top:8px;padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;font-size:12px;color:#92400e">気になる点<br>・${warns.slice(0, 8).map(escapeHtml).join('<br>・')}${warns.length > 8 ? `<br>ほか${warns.length - 8}件` : ''}</div>` : '<div style="margin-top:6px;color:#047857;font-size:12px">✓ 気になる点はありません</div>')
       + (has ? `<div style="margin-top:10px"><label style="display:block"><input type="radio" name="xl-mode" value="replace" checked> 今の ${has} 行と<b>置き換える</b>（クラスと科目が同じ行は、作成画面の配置をそのまま残します）</label><label style="display:block"><input type="radio" name="xl-mode" value="append"> 今の行の<b>後ろに追加</b>する</label></div>` : '') + '</div>';
     let mode = has ? 'replace' : 'append';
