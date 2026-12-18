@@ -5648,16 +5648,49 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       c.ondblclick = () => openPropSuggestions(id);
     });
   }
-  function toggleFitAll(on) { _fitAll = on == null ? !_fitAll : !!on; applyFitAll(); }
+  function toggleFitAll(on) { _fitAll = on == null ? !_fitAll : !!on; applyFitAll(); try { drawEventBanners(); } catch (e) { } }
   (function () {
     const start = () => {
       const b = document.getElementById('btn-fit-all'); if (b) b.onclick = () => toggleFitAll();
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && _fitAll && !document.querySelector('.modal-overlay.show, .modal.show, #ctx-menu.show')) toggleFitAll(false); });
-      let tm = null; window.addEventListener('resize', () => { if (!_fitAll) return; clearTimeout(tm); tm = setTimeout(applyFitAll, 120); });
+      let tm = null; window.addEventListener('resize', () => { clearTimeout(tm); tm = setTimeout(() => { if (_fitAll) applyFitAll(); try { drawEventBanners(); } catch (e) { } }, 120); });
+      // 表の大きさが変わった時（在庫やプロパティの幅を変えた・文字の大きさを変えた）も、行事の帯を合わせ直す
+      try { const w = document.getElementById('grid-wrapper'); if (w && window.ResizeObserver) { let t2 = null; new ResizeObserver(() => { clearTimeout(t2); t2 = setTimeout(() => { try { drawEventBanners(); } catch (e) { } }, 80); }).observe(w); } } catch (e) { }
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   })();
-  function renderGrid() { _renderGridCore(); if (_fitAll) applyFitAll(); }
+  function renderGrid() { _renderGridCore(); if (_fitAll) applyFitAll(); try { drawEventBanners(); } catch (e) { console.warn('行事の帯', e); } }
+  // 行事（講演会・集会など）の帯: クラスの表で、行事の時間が「となり合うクラス × 続いた時限」にまたがる所を、1枚の帯にして名前を大きく出す
+  // （LHR が学年・全校で同じ時間にそろっている所に、行事の名前をぶち抜きで見せる）。帯は見た目だけで、下のマスはそのまま操作できる
+  function drawEventBanners() {
+    const g = document.getElementById('grid'); if (!g) return;
+    g.querySelectorAll('.ev-banner').forEach(x => x.remove());
+    if (state.ui.viewMode !== 'class' || !schoolEvents().length) return;
+    const rows = [...g.querySelectorAll('tbody tr[data-row]')]; if (!rows.length) return;
+    const z = parseFloat(g.style.zoom) || 1; const gr = g.getBoundingClientRect(); g.style.position = 'relative';
+    const runs = (xs) => { const out = []; for (const x of xs) { const l = out[out.length - 1]; if (l && x === l[l.length - 1] + 1) l.push(x); else out.push([x]); } return out; };
+    for (const ev of schoolEvents()) {
+      if (!ev || !ev.day || !(ev.periods || []).length) continue;
+      const cls = new Set(eventTargetClasses(ev));
+      const idx = rows.map((tr, i) => cls.has(tr.dataset.row) ? i : -1).filter(i => i >= 0);
+      const ps = [...new Set(ev.periods)].filter(p => p <= maxPeriod(ev.day)).sort((a, b) => a - b);
+      for (const rr of runs(idx)) for (const pr of runs(ps)) {
+        const a = rows[rr[0]].querySelector(`td[data-day="${ev.day}"][data-p="${pr[0]}"]`), b = rows[rr[rr.length - 1]].querySelector(`td[data-day="${ev.day}"][data-p="${pr[pr.length - 1]}"]`);
+        if (!a || !b) continue; const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        const el = document.createElement('div'); el.dataset.ev = ev.id || '';
+        el.style.left = ((ra.left - gr.left) / z + 2) + 'px'; el.style.top = ((ra.top - gr.top) / z + 2) + 'px';
+        el.style.width = ((rb.right - ra.left) / z - 4) + 'px'; el.style.height = ((rb.bottom - ra.top) / z - 4) + 'px';
+        const W = (rb.right - ra.left) / z, H = (rb.bottom - ra.top) / z; const narrow = W < 120;
+        el.className = 'ev-banner' + (narrow ? ' tall' : '') + (rr.length === 1 && pr.length === 1 ? ' one' : '');
+        // 縦に長い帯は、名前を何回かくり返して、どこを見ていても読めるようにする
+        const copies = Math.max(1, Math.min(6, Math.round(H / 300)));
+        const one = `<span class="ev-banner-name">${escapeHtml(ev.name || '行事')}</span>${narrow ? '' : `<span class="ev-banner-sub">${escapeHtml(eventTargetLabel(ev))}・${DAYJP[ev.day]}${pr[0]}${pr.length > 1 ? '〜' + pr[pr.length - 1] : ''}限</span>`}`;
+        el.innerHTML = Array.from({ length: copies }, () => `<span class="ev-banner-unit">${one}</span>`).join('');
+        el.title = `${ev.name}（${eventTargetLabel(ev)}・${DAYJP[ev.day]}${pr[0]}${pr.length > 1 ? '〜' + pr[pr.length - 1] : ''}限）`;
+        g.appendChild(el);
+      }
+    }
+  }
   function _renderGridCore() {
     const live = $('#grid'); if (!live) return;
     // 表はまず画面の外で組み立て、最後に「前と変わった行だけ」を画面に差し替える（毎回全部を描き直すと重い）

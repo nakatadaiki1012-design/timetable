@@ -2002,6 +2002,29 @@ await test('0から作る流れ: Excel様式（授業＋先生の出勤）を取
   await pg.close2();
 });
 
+await test('行事の帯: クラスの表で、学年・全校の行事が「となり合うクラス × 続いた時限」をまたぐ1枚の帯になり、名前が出る（下のマスは操作できる）', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(() => {
+    state.settings.events = [{ id: 'e1', name: 'テスト講演会', day: 'Thu', periods: [5, 6], target: 'g1' }, { id: 'e2', name: 'テスト集会', day: 'Mon', periods: [1], target: 'all' }];
+    state.ui.viewMode = 'class'; invalidateIndex(); rerenderAll();
+    const g = document.getElementById('grid'); const bs = [...g.querySelectorAll('.ev-banner')];
+    const b1 = bs.find(b => b.dataset.ev === 'e1'); const rows = [...g.querySelectorAll('tbody tr[data-row]')].filter(tr => /^1-/.test(tr.dataset.row));
+    const a = rows[0].querySelector('td[data-day="Thu"][data-p="5"]').getBoundingClientRect(), z = rows[rows.length - 1].querySelector('td[data-day="Thu"][data-p="6"]').getBoundingClientRect(), br = b1.getBoundingClientRect();
+    const cover = br.left >= a.left - 1 && br.top >= a.top - 1 && br.right <= z.right + 1 && br.bottom <= z.bottom + 1 && br.height > (z.bottom - a.top) * 0.9 && br.width > (z.right - a.left) * 0.85;
+    const allRows = g.querySelectorAll('tbody tr[data-row]').length; const b2 = bs.filter(b => b.dataset.ev === 'e2');
+    const pe = getComputedStyle(b1).pointerEvents;
+    state.ui.viewMode = 'teacher'; rerenderAll(); const inTeacher = g.querySelectorAll('.ev-banner').length;
+    state.settings.events = []; state.ui.viewMode = 'class'; rerenderAll();
+    return { n1: bs.filter(b => b.dataset.ev === 'e1').length, name: b1.textContent, cover, n2: b2.length, allRows, pe, inTeacher, after: g.querySelectorAll('.ev-banner').length };
+  });
+  assert(r.n1 === 1 && /テスト講演会/.test(r.name) && r.cover, '学年の帯が1枚にならない／マスに合っていない: ' + JSON.stringify(r));
+  assert(r.n2 >= 1 && r.pe === 'none', '全校の帯が出ない／下のマスが操作できない: ' + JSON.stringify(r));
+  assert(r.inTeacher === 0 && r.after === 0, '先生の表や、行事を消した後に帯が残る: ' + JSON.stringify(r));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

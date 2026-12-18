@@ -7573,3 +7573,16 @@ body.kouza-open #modal.show { z-index: 9600; }
 .tea-copy-from { margin: 2px 0 4px; font-size: 12px; max-width: 100%; }
 .fs-add { margin-top: 8px; padding: 8px; border: 1px dashed #93c5fd; border-radius: 8px; background: #f8fafc; font-size: 13px; } .fs-add select, .fs-add input { margin: 0 4px; }
 .bp-manual { margin-top: 8px; font-size: 13px; } .bp-manual summary { cursor: pointer; font-weight: 700; color: #1e3a8a; } .bp-man-g { margin: 6px 0; } .bp-man-list { display: flex; flex-wrap: wrap; gap: 2px 12px; max-height: 140px; overflow: auto; padding: 4px; border: 1px solid #e2e8f0; border-radius: 6px; } .bp-man-list label { white-space: nowrap; font-size: 12px; }
+
+/* 行事の帯（クラスの表）: となり合うクラス × 続いた時限をぶち抜いて、名前を大きく出す。下のマスはそのまま操作できる */
+.ev-banner { position: absolute; z-index: 3; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: space-around; gap: 4px; text-align: center; overflow: hidden;
+  background: rgba(255, 247, 237, .93); border: 2px solid #f59e0b; border-radius: 8px; color: #7c2d12; box-shadow: 0 1px 4px rgba(120, 53, 15, .18); transition: opacity .12s; }
+.ev-banner-name { font-weight: 900; font-size: 17px; letter-spacing: .12em; line-height: 1.25; }
+.ev-banner-sub { font-size: 11px; font-weight: 700; color: #b45309; }
+.ev-banner.tall .ev-banner-name { width: 1em; white-space: normal; word-break: break-all; overflow-wrap: anywhere; letter-spacing: 0; line-height: 1.2; font-size: 16px; }
+.ev-banner.one .ev-banner-name { font-size: 11px; }
+/* コマを選んでいる時・ドラッグしている時・「下を見る」の時は、帯を薄くして下のコマが見えるように */
+body.hl-on .ev-banner, #grid:has(.drop-hint) .ev-banner, #grid:has(.lesson.selected) .ev-banner, body.ev-peek .ev-banner { opacity: .18; }
+@media print { .ev-banner { display: none; } }
+.ev-banner-unit { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ev-banner-unit { flex: 0 0 auto; }
