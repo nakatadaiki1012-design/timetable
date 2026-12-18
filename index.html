@@ -184,7 +184,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>駒入盤（こまいればん）— 時間割作成</title>
-  <link rel="stylesheet" href="style.css?v=486613924c" />
+  <link rel="stylesheet" href="style.css?v=6503a0087e" />
 </head>
 
 <body class="theme">
@@ -223,7 +223,6 @@
       <button id="btn-analyze" class="btn secondary" style="background:#8b5cf6;color:#fff;border:none;"
         title="問題分析">📊</button>
       <button id="btn-heatmap" class="btn secondary" title="違反ヒートマップ ON/OFF">🌡️</button>
-      <button id="btn-mobile-toggle" class="btn secondary" title="スマホ向けの画面とパソコン向けの画面を切り替え">📱 スマホ表示</button>
       <span class="hdr-sep" aria-hidden="true"></span>
       <button id="btn-kouza" class="btn secondary" title="学年ごとの「授業×クラス」の担当者一覧。Excel に書き出せます" style="background:#7c3aed;border:none;">📋 担当者一覧</button>
       <button id="btn-all-teachers" class="btn secondary" title="全教員一覧（タイル表示）"
@@ -237,8 +236,6 @@
         title="保存したプロジェクトファイルを読み込む">📂 読込</button>
       <input id="project-load-file" type="file" accept=".ide,.idex,.classmatch,.json" hidden />
       <span class="hdr-sep" aria-hidden="true"></span>
-      <button id="btn-lock-all" class="btn secondary" title="配置済みのコマをすべてロック">🔒 全ロック</button>
-      <button id="btn-unlock-all" class="btn secondary" title="すべてのロックを解除">🔓 全解除</button>
       <button id="btn-fix-dup-all" class="btn secondary" title="二重（教員/クラス/教室）とクラスの時限上限・禁則などの違反をまとめて解消：違反しているコマを在庫へ退避（ロック・改善で動かさない科目は外しません）">🧹 違反をまとめて解消</button>
       <span class="hdr-sep" aria-hidden="true"></span>
       <button id="btn-undo" class="btn secondary" title="元に戻す (Ctrl+Z)">↩</button>
@@ -247,6 +244,9 @@
       <details class="hdr-more" id="hdr-more">
         <summary class="btn secondary" title="その他のツール">⚙ その他 ▾</summary>
         <div class="hdr-more-panel">
+          <button id="btn-lock-all" class="btn secondary hdr-more-item" title="配置済みのコマをすべてロック">🔒 全ロック</button>
+          <button id="btn-unlock-all" class="btn secondary hdr-more-item" title="すべてのロックを解除">🔓 全解除</button>
+          <button id="btn-mobile-toggle" class="btn secondary hdr-more-item" title="スマホ向けの画面とパソコン向けの画面を切り替え">📱 スマホ表示</button>
           <button id="btn-set-manager" class="btn secondary hdr-more-item"
             title="時間割セット管理（複数時間割の切り替え）">📋 セット管理</button>
           <button id="btn-idea-export" class="btn secondary hdr-more-item"
@@ -255,9 +255,10 @@
             title="現在の時間割から、各科目1回ずつのテスト返却用特別時間割(既定3日×6限)を生成">🗓️ テスト返却時間割</button>
           <button id="btn-history" class="btn secondary hdr-more-item" title="操作履歴パネル">📜 操作履歴</button>
           <button id="btn-dashboard" class="btn secondary hdr-more-item" title="競合・負荷ダッシュボード">📊 ダッシュボード</button>
+          <div class="hdr-more-sep"></div>
+          <button id="btn-reset" class="btn danger hdr-more-item" title="全リセット">⚠ すべてリセット（データを消す）</button>
         </div>
       </details>
-      <button id="btn-reset" class="btn danger" title="全リセット">⚠リセット</button>
     </div>
   </header>
 
@@ -267,7 +268,14 @@
       <div class="toolbar no-print">
         <div class="toolbar-left">
           <strong>学校設定</strong>
-          <span class="muted">曜日ごとの時限数 / 昼休み / 教室衝突 / 教員デフォルト上限 / スナップショット</span>
+          <span class="school-nav" id="school-nav">
+            <button type="button" class="sn-chip" data-jump="p-mon">時限数</button>
+            <button type="button" class="sn-chip" data-jump="class-periods-table">学年・クラスの時限数</button>
+            <button type="button" class="sn-chip" data-jump="lunch-after">昼休み・教室・先生の上限</button>
+            <button type="button" class="sn-chip" data-jump="rule-score-table">ルールの点数</button>
+            <button type="button" class="sn-chip" data-jump="fixed-subjects">動かさない科目・固定の時間</button>
+            <button type="button" class="sn-chip" data-jump="snap-name">スナップショット</button>
+          </span>
         </div>
         <div class="spacer"></div>
         <div class="zoom-ctrl" data-zoom-target="view-school"><button class="btn secondary zoom-out" title="縮小">A−</button><span class="zoom-lbl">100%</span><button class="btn secondary zoom-in" title="拡大">A+</button></div>
@@ -904,7 +912,7 @@
   <script src="xlsx.min.js"></script>
   <!-- Encoding.js for Shift-JIS output (イデアファイルエクスポート用) -->
   <script src="encoding.min.js"></script>
-  <script src="script.js?v=fd830fa92c"></script>
+  <script src="script.js?v=64fde62839"></script>
   <script src="puzzle.js?v=69ea38bcb4"></script>
   <script src="ai-proposals.js?v=2d81a1e145"></script>
   <!-- PDF/Canvas libs lazy-loaded on demand by exportPDF() -->

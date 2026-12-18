@@ -2025,6 +2025,24 @@ await test('行事の帯: クラスの表で、学年・全校の行事が「と
   await pg.close2();
 });
 
+await test('画面の整理: 作成画面の上の段が2段におさまり、リセットなどは「その他」の中、学校設定は見出しボタンでその場所へ飛べる', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  const r = await pg.evaluate(() => {
+    const tb = document.querySelector('#view-edit > .toolbar').getBoundingClientRect();
+    const inMore = id => !!document.getElementById(id).closest('.hdr-more-panel');
+    return { h: Math.round(tb.height), reset: inMore('btn-reset'), lock: inMore('btn-lock-all'), unlock: inMore('btn-unlock-all'), mob: inMore('btn-mobile-toggle') };
+  });
+  assert(r.h < 110, '上の段が高すぎる: ' + r.h);
+  assert(r.reset && r.lock && r.unlock && r.mob, '「その他」に入っていない: ' + JSON.stringify(r));
+  await pg.evaluate(() => document.getElementById('tab-school').click()); await pg.waitForTimeout(300);
+  await pg.click('.sn-chip[data-jump="rule-score-table"]'); await pg.waitForTimeout(900);
+  const top = await pg.evaluate(() => Math.round(document.getElementById('rule-score-table').closest('.card').getBoundingClientRect().top));
+  assert(top > 0 && top < 700, '見出しボタンで飛べない: ' + top);
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

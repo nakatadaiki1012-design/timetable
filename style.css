@@ -7586,3 +7586,32 @@ body.hl-on .ev-banner, #grid:has(.drop-hint) .ev-banner, #grid:has(.lesson.selec
 @media print { .ev-banner { display: none; } }
 .ev-banner-unit { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .ev-banner-unit { flex: 0 0 auto; }
+
+/* ── 作成画面の上の段を詰める（パソコンの画面）: 1段目=表示・ツール・文字・検索・その他、2段目=置く・良くする・調べる。
+      進み具合の表示は、文字がある時だけ細い1行で出す ── */
+body:not(.mobile) #view-edit > .toolbar { padding: 6px 8px; }
+body:not(.mobile) #view-edit > .toolbar > .row { gap: 6px !important; align-items: center; }
+body:not(.mobile) #view-edit > .toolbar > .row > .group:not(.tb-group) { padding: 3px 8px; gap: 6px; order: 1; }
+body:not(.mobile) #view-edit > .toolbar > .row > .group:not(.tb-group) > .label { font-size: 12px; font-weight: 800; color: #475569; }
+body:not(.mobile) #view-edit > .toolbar > .row > .group:not(.tb-group) .chk { font-size: 13px; }
+body:not(.mobile) #view-edit > .toolbar #item-search { min-width: 130px !important; width: 150px; }
+body:not(.mobile) #view-edit > .toolbar #row-filter { min-width: 110px !important; width: 130px; }
+body:not(.mobile) #view-edit > .toolbar > .row > #toolbar-more { order: 2; margin-left: auto; }
+body:not(.mobile) #view-edit > .toolbar .tb-break { order: 3; }
+body:not(.mobile) #view-edit > .toolbar > .row > .tb-actions { order: 4; display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
+body:not(.mobile) #view-edit .toolbar .tb-group { padding: 3px 6px 3px 5px; gap: 3px; }
+body:not(.mobile) #view-edit .toolbar .tb-group .btn { font-size: 12.5px !important; padding: 4px 8px !important; min-height: 28px; }
+body:not(.mobile) #view-edit .toolbar .tb-group .deep-wrap select { height: 28px; }
+body:not(.mobile) #view-edit > .toolbar > .row > #ai-status-wrap { order: 5; flex: 1 1 100% !important; min-height: 0 !important; padding: 2px 8px !important; }
+body:not(.mobile) #view-edit > .toolbar > .row > #ai-status-wrap:has(#ai-status:empty) { display: none !important; }
+
+/* 上の帯（パソコンの画面）: 1段に収める。あまり使わないボタン（全ロック・全解除・スマホ表示・リセット）は「その他」の中へ */
+.hdr-more-sep { height: 1px; background: #e2e8f0; margin: 4px 0; }
+.hdr-more-panel .btn.danger.hdr-more-item { background: #fff !important; color: #b91c1c !important; border: 1px solid #fca5a5 !important; }
+
+/* 学校設定の目次 */
+.school-nav { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; vertical-align: middle; }
+.school-nav .sn-chip { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.school-nav .sn-chip:hover { background: #eff6ff; border-color: #60a5fa; color: #1d4ed8; }
+.sn-flash { outline: 3px solid #60a5fa; outline-offset: 2px; transition: outline-color .3s; }
+#view-school .card, #view-school .fixed-subj { scroll-margin-top: 110px; }

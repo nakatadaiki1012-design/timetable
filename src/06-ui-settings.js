@@ -258,6 +258,9 @@
     $('#school-tea-maxconsec').value = state.settings.teaDefaultMaxConsec ?? '';
     renderRuleScoreTable();
     renderClassPeriodTable();
+    // 目次: 押すと、その項目のカードまで動かして、少しの間だけ枠を光らせる
+    const nav = document.getElementById('school-nav');
+    if (nav && !nav._bound) { nav._bound = true; nav.addEventListener('click', (ev) => { const b = ev.target.closest('[data-jump]'); if (!b) return; const t = document.getElementById(b.dataset.jump); const card = t && (t.closest('.fixed-subj') || t.closest('.card')); if (!card) return; card.scrollIntoView({ behavior: 'smooth', block: 'start' }); card.classList.add('sn-flash'); setTimeout(() => card.classList.remove('sn-flash'), 1400); }); }
   }
   // 学年・クラスごとの時限数（classPeriodOverride）。学年に書くと全クラスへ、クラスごとにも直せる
   function renderClassPeriodTable() {
