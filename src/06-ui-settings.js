@@ -122,6 +122,9 @@
     ok.textContent = okText; cancel.textContent = cancelText;
     // cancelText が null/空の場合はキャンセルボタンを非表示
     cancel.style.display = (cancelText && cancelText !== okText) ? '' : 'none';
+    // 「閉じる」だけの画面では、閉じるボタンを控えめにする（中の「始める」ボタンと見分けやすく）
+    const quiet = okText === '閉じる' && cancel.style.display === 'none';
+    ok.classList.toggle('primary', !quiet); ok.classList.toggle('secondary', quiet); ok.classList.toggle('modal-close-quiet', quiet);
     const keyHandler = (ev) => {
       if (ev.key === 'Escape') { ev.preventDefault(); cancel.style.display === '' ? cancel.click() : ok.click(); }
       if (ev.key === 'Enter' && ev.target === ok) { ev.preventDefault(); ok.click(); }

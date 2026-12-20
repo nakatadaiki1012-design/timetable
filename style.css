@@ -7634,3 +7634,14 @@ body:not(.mobile) #view-edit > .toolbar > .row > #ai-status-wrap:has(#ai-status:
 .guide-foot { margin-top: 10px; font-size: 12px; color: #475569; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 900px) { .guide-steps { grid-template-columns: 1fr 1fr; } }
 body.mobile .guide-steps { grid-template-columns: 1fr; }
+
+/* 長い処理を「始める」ボタンは大きく、「閉じる」は控えめに */
+.btn.btn-run { font-size: 15px; padding: 9px 22px; font-weight: 700; box-shadow: 0 2px 6px rgba(37, 99, 235, .35); }
+.bp-row:has(> .btn-run) { margin-top: 12px; }
+#modal-ok.modal-close-quiet { background: #fff; color: #475569; border: 1px solid #cbd5e1; font-weight: 500; margin-top: 14px; }
+#modal-ok.modal-close-quiet:hover { background: #f1f5f9; }
+/* 問題を解く：「解く」をはっきり、「許容する」は控えめに */
+.ps-row .ps-go { white-space: nowrap; }
+.ps-row .ps-ok { background: transparent; border: 1px solid #cbd5e1; color: #64748b; font-size: 11px; padding: 2px 8px; border-radius: 999px; cursor: pointer; white-space: nowrap; font-weight: 400; }
+.ps-row .ps-ok:hover { background: #f8fafc; color: #334155; }
+.ps-row .ps-ok:disabled { opacity: .6; cursor: default; }

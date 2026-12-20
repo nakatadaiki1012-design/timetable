@@ -4370,6 +4370,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     ok.textContent = okText; cancel.textContent = cancelText;
     // cancelText が null/空の場合はキャンセルボタンを非表示
     cancel.style.display = (cancelText && cancelText !== okText) ? '' : 'none';
+    // 「閉じる」だけの画面では、閉じるボタンを控えめにする（中の「始める」ボタンと見分けやすく）
+    const quiet = okText === '閉じる' && cancel.style.display === 'none';
+    ok.classList.toggle('primary', !quiet); ok.classList.toggle('secondary', quiet); ok.classList.toggle('modal-close-quiet', quiet);
     const keyHandler = (ev) => {
       if (ev.key === 'Escape') { ev.preventDefault(); cancel.style.display === '' ? cancel.click() : ok.click(); }
       if (ev.key === 'Enter' && ev.target === ok) { ev.preventDefault(); ok.click(); }
@@ -7208,7 +7211,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       <div class="bp-note">学年ごとのグループを、同じ日に続けた時限へ置きます。日ごとに順番を逆にします（準備と片付けの当番が入れ替わるように）。<br>ほかのコマ・固定コマとはぶつけず、ルールの点数と昼休みまたぎが一番小さい並べ方を選びます。置いたコマはロックします。</div>
       <div class="bp-row"><label>科目名のキーワード <input id="bp-kw" value="${escapeAttr(kwSaved)}" style="width:8em"></label><span class="muted small">（「保健」を含む科目は除きます）</span><label>探す時間 <select id="bp-sec"><option>5</option><option selected>10</option><option>30</option><option>60</option></select> 秒</label></div>
       <div id="bp-list" class="bp-list">${render(kwSaved)}</div>
-      <div class="bp-row"><button id="bp-run" class="btn primary" type="button">連続配置する</button><span id="bp-msg" class="small"></span></div><div id="bp-result"></div></div>`, null, '閉じる', null, () => {
+      <div class="bp-row"><button id="bp-run" class="btn primary btn-run" type="button">連続配置する</button><span id="bp-msg" class="small"></span></div><div id="bp-result"></div></div>`, null, '閉じる', null, () => {
       const kwEl = document.getElementById('bp-kw'); const list = document.getElementById('bp-list');
       kwEl.oninput = () => { list.innerHTML = render(kwEl.value); };
       list.addEventListener('click', (ev) => { const b = ev.target.closest && ev.target.closest('[data-man-reset]'); if (!b) return; const man = (state.settings.blockManual ||= {}); delete man[b.dataset.manReset]; markDirty('blockManual'); const open = true; list.innerHTML = render(kwEl.value); if (open) list.querySelector('.bp-manual').open = true; });
@@ -7421,7 +7424,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     showModalHTML('🚪 この時間を空ける', `<div class="ps-wrap">
       <div class="ps-note">${escapeHtml(name)} 先生の授業を、選んだ時間から別の時間へ動かす案を探します（出張・研修など）。その時間には、この先生のほかの授業も入れません。</div>
       <div class="bp-row"><label>空ける時間 <select id="ev-scope">${Object.entries(EVICT_SCOPES).map(([k, v]) => `<option value="${k}">${DAYJP[day]}曜 ${k === 'slot' ? p + '限' : ''} ${v}</option>`).join('')}</select></label>
-        <button id="ev-run" class="btn primary" type="button">案を探す</button><span id="ev-msg" class="small"></span></div>
+        <button id="ev-run" class="btn primary btn-run" type="button">案を探す</button><span id="ev-msg" class="small"></span></div>
       <div id="ev-out"></div></div>`, null, '閉じる', null, () => {
       const $id = (x) => document.getElementById(x);
       $id('ev-run').onclick = async () => {
@@ -8014,20 +8017,22 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   function openRebuildDialog() {
     const unpl = Object.keys(state.items).filter(id => !(state.placements[id] && state.placements[id].day)); const nKeep = unpl.filter(isKeepStock).length; const nPut = unpl.length - nKeep;
     const stockNote = unpl.length ? `<div class="ps-note rb-stock-note">📦 在庫の <b>${nPut}コマ</b> も置きます。${nKeep ? `「置かないコマ」の印のある ${nKeep}コマ（参観など）は置きません。` : ''}置きたくないコマは、在庫で右クリック →「このコマは置かない」。</div>` : '';
+    const many = nPut >= Object.keys(state.items).length * 0.3 && nPut > 0;   // 在庫が多い（一から作る）時は、じっくり改善の初期値を20分に
+    const minOpt = [1, 3, 5, 10, 20, 30].map(m => `<option value="${m}"${m === (many ? 20 : 5) ? ' selected' : ''}>${m}分</option>`).join('');
     showModalHTML('🔁 一から組み直す', `<div class="ps-wrap">${stockNote}
-      <div class="ps-note">固定のコマ（ロック・改善で動かさない科目）以外をいったん在庫に戻し、ブロック配置 → AI配置 → 違反の解消 → 残りを詰める → じっくり改善 の順に組み直します。<br>今の版はスナップショットに残し、終わったら前の版と比べて、どちらを使うか選べます。はじめに在庫にあるコマ（参観など）は置きません。</div>
+      <div class="ps-note">固定のコマ（ロック・改善で動かさない科目）以外をいったん在庫に戻し、ブロック配置 → AI配置 → 違反の解消 → 残りを詰める → じっくり改善 の順に組み直します。<br>今の版はスナップショットに残し、終わったら前の版と比べて、どちらを使うか選べます。「このコマは置かない」の印を付けたコマ（参観など）は置きません。</div>
       <div class="bp-row"><label><input type="checkbox" id="rb-block" checked> 体育ブロックも組み直す（🏃 連続配置の設定のとおり）</label></div>
       <div class="bp-row"><label>在庫が残った時にやり直す回数 <select id="rb-tries"><option value="1">やり直さない</option><option value="3" selected>3回まで</option><option value="5">5回まで</option><option value="8">8回まで</option></select></label> <span class="small">（全部入ったら、そこで終わり。入らなかったコマは次の回で先に置き、一番良かった回を残します）</span></div>
-      <div class="bp-row"><label>じっくり改善 <select id="rb-min"><option value="1">1分</option><option value="3">3分</option><option value="5" selected>5分</option><option value="10">10分</option><option value="20">20分</option><option value="30">30分</option></select></label></div>
+      <div class="bp-row"><label>じっくり改善 <select id="rb-min">${minOpt}</select></label>${many ? ' <span class="small">（在庫が多いので、20分にしてあります）</span>' : ''}</div>
       <div class="ps-note" style="margin-top:4px">⏱ じっくり改善の時間の目安：仕上げ済みの版を整え直すなら5〜10分。固定のコマ以外を一から作る時は、<b>20分以上</b>がおすすめです（短いと「同じ日に2回」などが残りやすくなります）。</div>
-      <div class="bp-row"><button id="rb-run" class="btn primary" type="button">組み直す</button><span id="rb-msg" class="small"></span></div>
+      <div class="bp-row"><button id="rb-run" class="btn primary btn-run" type="button">🔁 組み直す</button><span id="rb-msg" class="small"></span></div>
       <div id="rb-out"></div></div>`, null, '閉じる', null, () => {
       const btn = document.getElementById('rb-run'); const msg = document.getElementById('rb-msg');
       btn.onclick = async () => {
         if (rebuildIsRunning()) { rebuildStop(); btn.textContent = '止めています…'; return; }
         btn.textContent = '⏹ 止める';
         const r = await rebuildFromScratch({ minutes: Number(document.getElementById('rb-min').value), tries: Number(document.getElementById('rb-tries').value), reblock: document.getElementById('rb-block').checked, onStep: (t) => { msg.textContent = t; } });
-        btn.textContent = '組み直す';
+        btn.textContent = '🔁 組み直す';
         if (!r || r.stopped) { msg.textContent = '止めました（前の版はスナップショットに残っています）'; return; }
         msg.textContent += r.left ? `　在庫に ${r.left}コマ残りました（${r.tries}回やり直して一番良かった回）` : (r.tries > 1 ? `　（${r.tries}回目で全部入りました）` : '');
         const cmp = compareVersionsHTML([{ name: '前の版', placements: r.before }, { name: '組み直した版', placements: state.placements }]);
@@ -8220,7 +8225,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const all = listRuleProblems(); const probs = filter ? all.filter(filter) : all;
     const kinds = { hp: '保健と体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', fb: '1時間目の偏り' };
     const nAllowed = allowedProblemSet().size;
-    const listHtml = (probs.length ? probs.map((p, i) => `<div class="ps-row"><button class="ps-item" data-i="${i}"><span class="ps-kind ps-${p.kind}">${kinds[p.kind]}</span>${escapeHtml(p.label)}</button><button class="btn secondary mini ps-ok" data-ok="${i}" title="この問題は数えない（学校設定で取り消せます）">OK（許容）</button></div>`).join('') : '<div class="muted">問題は見つかりませんでした</div>') + (nAllowed ? `<div class="muted small ps-allowed-note">許容した問題 ${nAllowed}件は一覧に出していません（学校設定で見られます）</div>` : '');
+    const listHtml = (probs.length ? probs.map((p, i) => `<div class="ps-row"><button class="ps-item" data-i="${i}"><span class="ps-kind ps-${p.kind}">${kinds[p.kind]}</span>${escapeHtml(p.label)}</button><button class="btn primary mini ps-go" data-go="${i}" type="button" title="この問題が消える案を探します">🎯 解く</button><button class="ps-ok" data-ok="${i}" type="button" title="この問題は数えない（学校設定で取り消せます）">許容する</button></div>`).join('') : '<div class="muted">問題は見つかりませんでした</div>') + (nAllowed ? `<div class="muted small ps-allowed-note">許容した問題 ${nAllowed}件は一覧に出していません（学校設定で見られます）</div>` : '');
     showModalHTML('🎯 この問題を解く', `<div class="ps-wrap"><div class="ps-note">問題を選ぶと、その問題が消える案だけを探します（ルールの点数の変化が小さい順。点数が増える案も出します）。</div><div class="ps-list">${listHtml}</div><div id="ps-result" class="ps-result"></div></div>`, null, '閉じる', null, () => {
       const box = document.getElementById('ps-result');
       document.querySelectorAll('.ps-item').forEach(b => b.onclick = async () => {
@@ -8240,7 +8245,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         box.querySelectorAll('[data-pv]').forEach(x => x.onclick = () => { try { previewSuggestionMoves(r.list[+x.dataset.pv].moves); } catch (e) { } });
         box.querySelectorAll('[data-ap]').forEach(x => x.onclick = () => { const s = r.list[+x.dataset.ap]; document.getElementById('modal-ok')?.click(); applySuggestion(s); flash(`「${pr.label}」を解きました（${s.delta > 0 ? '+' : ''}${s.delta}点）`, 3000); });
       });
-      document.querySelectorAll('.ps-ok').forEach(b => b.onclick = () => { const p = probs[+b.dataset.ok]; allowProblem(p); b.closest('.ps-row').classList.add('ps-allowed'); b.disabled = true; b.textContent = '許容しました'; });
+      document.querySelectorAll('.ps-go').forEach(b => b.onclick = () => b.closest('.ps-row').querySelector('.ps-item').click());
+      document.querySelectorAll('.ps-ok').forEach(b => b.onclick = () => { const p = probs[+b.dataset.ok]; if (!confirm('この問題を数えないようにします。\nあとで学校設定の「許容した問題」の一覧から戻せます。\n\n' + p.label)) return; allowProblem(p); b.closest('.ps-row').classList.add('ps-allowed'); b.disabled = true; b.textContent = '許容しました'; });
       if (probs.length === 1) document.querySelector('.ps-item')?.click();
     });
   }
@@ -11459,7 +11465,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     showModalHTML('🔀 もしも（条件を変えて組み直す）', `<div class="ps-wrap">
       <div class="ps-note">固定のグループ（体育ブロックなど）や会議を別の時間へ移した版を、今の時間割を壊さずに組み直して、今の版と比べます。良ければ「この版にする」、悪ければ捨てます。</div>
       <div class="bp-row"><label>何を <select id="wi-target">${T.map((t, i) => `<option value="${i}">${escapeHtml(t.label)}（今 ${t.slots.map(jp).join('・') || '在庫'}）</option>`).join('')}</select></label></div>
-      <div class="bp-row"><label>どの時間へ <input id="wi-slots" placeholder="例: 火5、火6" style="width:12em"></label><label>組み直す時間 <select id="wi-min"><option value="0.5">30秒</option><option value="1">1分</option><option value="3" selected>3分</option><option value="5">5分</option></select><span class="muted small">（今の版も同じ時間だけ改善して比べるので、2倍かかります）</span><select hidden></select></label><button id="wi-run" class="btn primary" type="button">組み直して比べる</button></div>
+      <div class="bp-row"><label>どの時間へ <input id="wi-slots" placeholder="例: 火5、火6" style="width:12em"></label><label>組み直す時間 <select id="wi-min"><option value="0.5">30秒</option><option value="1">1分</option><option value="3" selected>3分</option><option value="5">5分</option></select><span class="muted small">（今の版も同じ時間だけ改善して比べるので、2倍かかります）</span><select hidden></select></label><button id="wi-run" class="btn primary btn-run" type="button">組み直して比べる</button></div>
       <div id="wi-msg" class="small"></div><div id="wi-out"></div></div>`, null, '閉じる', null, () => {
       const sel = document.getElementById('wi-target'); const inp = document.getElementById('wi-slots'); const msg = document.getElementById('wi-msg'); const out = document.getElementById('wi-out');
       if (preKey) { const i = T.findIndex(t => t.key === preKey); if (i >= 0) sel.value = String(i); }

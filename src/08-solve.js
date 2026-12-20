@@ -181,7 +181,7 @@
     const all = listRuleProblems(); const probs = filter ? all.filter(filter) : all;
     const kinds = { hp: '保健と体育が続く', sd: '同じ日に2回', f6: '6コマの日', spd: '曜日差', r4: '4連続', fb: '1時間目の偏り' };
     const nAllowed = allowedProblemSet().size;
-    const listHtml = (probs.length ? probs.map((p, i) => `<div class="ps-row"><button class="ps-item" data-i="${i}"><span class="ps-kind ps-${p.kind}">${kinds[p.kind]}</span>${escapeHtml(p.label)}</button><button class="btn secondary mini ps-ok" data-ok="${i}" title="この問題は数えない（学校設定で取り消せます）">OK（許容）</button></div>`).join('') : '<div class="muted">問題は見つかりませんでした</div>') + (nAllowed ? `<div class="muted small ps-allowed-note">許容した問題 ${nAllowed}件は一覧に出していません（学校設定で見られます）</div>` : '');
+    const listHtml = (probs.length ? probs.map((p, i) => `<div class="ps-row"><button class="ps-item" data-i="${i}"><span class="ps-kind ps-${p.kind}">${kinds[p.kind]}</span>${escapeHtml(p.label)}</button><button class="btn primary mini ps-go" data-go="${i}" type="button" title="この問題が消える案を探します">🎯 解く</button><button class="ps-ok" data-ok="${i}" type="button" title="この問題は数えない（学校設定で取り消せます）">許容する</button></div>`).join('') : '<div class="muted">問題は見つかりませんでした</div>') + (nAllowed ? `<div class="muted small ps-allowed-note">許容した問題 ${nAllowed}件は一覧に出していません（学校設定で見られます）</div>` : '');
     showModalHTML('🎯 この問題を解く', `<div class="ps-wrap"><div class="ps-note">問題を選ぶと、その問題が消える案だけを探します（ルールの点数の変化が小さい順。点数が増える案も出します）。</div><div class="ps-list">${listHtml}</div><div id="ps-result" class="ps-result"></div></div>`, null, '閉じる', null, () => {
       const box = document.getElementById('ps-result');
       document.querySelectorAll('.ps-item').forEach(b => b.onclick = async () => {
@@ -201,7 +201,8 @@
         box.querySelectorAll('[data-pv]').forEach(x => x.onclick = () => { try { previewSuggestionMoves(r.list[+x.dataset.pv].moves); } catch (e) { } });
         box.querySelectorAll('[data-ap]').forEach(x => x.onclick = () => { const s = r.list[+x.dataset.ap]; document.getElementById('modal-ok')?.click(); applySuggestion(s); flash(`「${pr.label}」を解きました（${s.delta > 0 ? '+' : ''}${s.delta}点）`, 3000); });
       });
-      document.querySelectorAll('.ps-ok').forEach(b => b.onclick = () => { const p = probs[+b.dataset.ok]; allowProblem(p); b.closest('.ps-row').classList.add('ps-allowed'); b.disabled = true; b.textContent = '許容しました'; });
+      document.querySelectorAll('.ps-go').forEach(b => b.onclick = () => b.closest('.ps-row').querySelector('.ps-item').click());
+      document.querySelectorAll('.ps-ok').forEach(b => b.onclick = () => { const p = probs[+b.dataset.ok]; if (!confirm('この問題を数えないようにします。\nあとで学校設定の「許容した問題」の一覧から戻せます。\n\n' + p.label)) return; allowProblem(p); b.closest('.ps-row').classList.add('ps-allowed'); b.disabled = true; b.textContent = '許容しました'; });
       if (probs.length === 1) document.querySelector('.ps-item')?.click();
     });
   }
