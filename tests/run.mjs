@@ -2135,6 +2135,23 @@ await test('教員設定・科目設定の検索: 名前を打つと合うカー
   await pg.close2();
 });
 
+await test('小さな整理: 選んだコマの帯は作成画面だけに出て（別のタブでは隠れ、戻ると出る）、右上は保存・読込・元に戻す・やり直し・その他だけ', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(400);
+  await pg.evaluate(() => [...document.querySelectorAll('#grid .lesson[data-id]')][40].click());
+  await pg.waitForSelector('#cm-status', { timeout: 8000 });
+  const shown = () => pg.evaluate(() => { const e = document.getElementById('cm-status'); return !!e && getComputedStyle(e).display !== 'none'; });
+  assert(await shown(), '作成画面で帯が出ない');
+  await pg.evaluate(() => document.getElementById('tab-teacher').click()); await pg.waitForTimeout(300);
+  assert(!(await shown()), '教員設定に移っても帯が残る');
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  assert(await shown(), '作成画面に戻っても帯が出ない');
+  const r = await pg.evaluate(() => { const out = [...document.querySelectorAll('.header-right > button')].map(b => b.id); const inMore = ['btn-kouza', 'btn-all-teachers', 'btn-all-classes', 'btn-analyze', 'btn-heatmap', 'btn-fix-dup-all'].every(id => !!document.getElementById(id).closest('.hdr-more-panel')); return { out, inMore, h: Math.round(document.querySelector('header').getBoundingClientRect().height) }; });
+  assert(r.out.sort().join() === ['btn-project-load', 'btn-project-save', 'btn-redo', 'btn-undo'].join() && r.inMore, '右上のボタンが整理されていない: ' + JSON.stringify(r));
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
