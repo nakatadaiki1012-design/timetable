@@ -8360,12 +8360,15 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   }
   function _cmPaint(run) {
     const it = state.items[run.id]; if (!it) return;
-    for (const td of _cmTds(it)) {
+    const tds = _cmTds(it); const wide = tds.length ? tds[0].clientWidth >= 62 : false;   // マスの幅は1回だけ測る（毎回測ると画面が固まる）
+    for (const td of tds) {
       const k = td.dataset.day + '|' + td.dataset.p; const pl = run.plans[k];
       const cur = state.placements[run.id]; if (cur && cur.day === td.dataset.day && cur.period === +td.dataset.p) continue;
       td.querySelector('.cm-badge')?.remove(); td.querySelector('.slot-grade-badge')?.remove();
       const b = document.createElement('div'); const rank = pl ? pl.grade.rank : 3;
-      b.className = 'cm-badge cm-' + rank + (run.done ? '' : ' cm-prov'); b.textContent = SUG_MARKS[rank] + (pl && pl.grade.n > 1 ? pl.grade.n : '');
+      b.className = 'cm-badge cm-' + rank + (run.done ? '' : ' cm-prov'); const n = pl && pl.grade.n > 1 ? pl.grade.n : 0;
+      // 数字には「コマ」を付ける。マスが狭い時は印だけにして、数はカーソルを当てた時に出す
+      b.textContent = SUG_MARKS[rank] + (n && wide ? n + 'コマ' : ''); if (n && !wide) b.classList.add('cm-more');
       td.classList.add('cm-cell'); td.style.position = 'relative'; td.appendChild(b);
     }
   }
@@ -9696,6 +9699,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     // 【C-3】何も選択していない時はプロパティ欄を細く畳み、時間割の表示面積を最大化する
     const panel = $('#prop-panel');
     if (panel) panel.classList.toggle('collapsed', !!state.ui.propOn && !state.ui.selectedId);
+    // 在庫が左にある時、プロパティの欄は在庫の下に出す（時間割を横に押さない）。幅は在庫に合わせる
+    try { const sp = document.getElementById('stock-panel'); const open = !!(panel && state.ui.propOn && state.ui.selectedId);
+      if (open && sp && !document.body.classList.contains('prop-docked')) panel.style.setProperty('--dockW', sp.offsetWidth + 'px');
+      document.body.classList.toggle('prop-docked', open); } catch (e) { }
     if (!state.ui.propOn) { box.innerHTML = ''; return; }
     const id = state.ui.selectedId;
     if (!id) {

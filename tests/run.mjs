@@ -2094,6 +2094,25 @@ await test('一から組み直すの初期値と押し間違い防止: 在庫が
   await p2.close2();
 });
 
+await test('選んだコマの印とプロパティの欄: 印は数字だけを出さず（印だけ、広いマスは「◯コマ」）、プロパティは在庫の下に出て、1440×900で金曜の最後まで見える', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(400);
+  const before = await pg.evaluate(() => Math.round(document.getElementById('grid-wrapper').getBoundingClientRect().width));
+  await pg.evaluate(() => [...document.querySelectorAll('#grid .lesson[data-id]')][40].click());
+  await pg.waitForSelector('#grid .cm-badge', { timeout: 8000 }); await pg.waitForTimeout(1500);
+  const r = await pg.evaluate(() => {
+    const texts = [...document.querySelectorAll('#grid .cm-badge')].map(b => b.textContent);
+    const pp = document.getElementById('prop-panel').getBoundingClientRect(), sp = document.getElementById('stock-panel').getBoundingClientRect(), gw = document.getElementById('grid-wrapper').getBoundingClientRect();
+    const ths = [...document.querySelectorAll('#grid thead tr:last-child th')]; const last = ths[ths.length - 1].getBoundingClientRect();
+    return { bad: texts.filter(t => /\d/.test(t) && !/\d+コマ/.test(t)), n: texts.length, under: pp.top >= sp.bottom - 1 && pp.left < gw.left && pp.right <= gw.left + 1, gw: Math.round(gw.width), lastRight: Math.round(last.right), gwRight: Math.round(gw.right) };
+  });
+  assert(r.n > 5 && !r.bad.length, '印に、意味の分からない数字だけが出ている: ' + JSON.stringify(r.bad.slice(0, 5)));
+  assert(r.under, 'プロパティの欄が在庫の下に出ていない');
+  assert(r.gw >= before - 2 && r.lastRight <= r.gwRight, '時間割が押されて金曜が見えない: ' + JSON.stringify(r) + ' before=' + before);
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

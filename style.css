@@ -7645,3 +7645,14 @@ body.mobile .guide-steps { grid-template-columns: 1fr; }
 .ps-row .ps-ok { background: transparent; border: 1px solid #cbd5e1; color: #64748b; font-size: 11px; padding: 2px 8px; border-radius: 999px; cursor: pointer; white-space: nowrap; font-weight: 400; }
 .ps-row .ps-ok:hover { background: #f8fafc; color: #334155; }
 .ps-row .ps-ok:disabled { opacity: .6; cursor: default; }
+
+/* 選んだコマの印：もとのコマを薄くし、印に白いふちを付ける（名前と重なって読みにくくならない）。印は右上のまま＝下のコマはこれまでどおり押せる */
+td.cm-cell .lesson { opacity: .4; } td.cm-cell:hover .lesson { opacity: 1; }
+td.cm-cell .cm-badge { top: 1px; right: 1px; font-size: 13px; padding: 0 4px; white-space: nowrap; box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(15, 23, 42, .25); }
+
+/* プロパティの欄は、在庫の下に出す（時間割を横に押さない。金曜まで見える） */
+body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) .edit-layout { position: relative; }
+body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #split-prop,
+body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #prop-panel.collapsed { display: none !important; }
+body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #prop-panel:not(.collapsed) { position: absolute; left: 0; bottom: 0; width: var(--dockW, 232px) !important; min-width: 0; height: calc(57% - 4px); z-index: 6; overflow: auto; }
+body.prop-docked:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #stock-panel { align-self: flex-start; height: calc(43% - 4px); }
