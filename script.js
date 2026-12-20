@@ -5011,10 +5011,22 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
         const includePlaced = !!(ev && ev.shiftKey);
         bulkPlaceSubject(key, { includePlaced });
       };
+      card.dataset.name = key;
       box.appendChild(card);
     }
+    applyCardFilter('subject');
   }
 
+  // 教員設定・科目設定の「名前で探す」：合うカードだけを出す
+  function applyCardFilter(kind) {
+    const box = document.getElementById(kind + '-container'); const inp = document.getElementById(kind + '-search'); if (!box || !inp) return;
+    const q = inp.value.trim().toLowerCase(); const ngOnly = kind === 'teacher' && !!document.getElementById('teacher-ng-only')?.checked;
+    let shown = 0, all = 0;
+    box.querySelectorAll(':scope > .card').forEach(c => { all++; const cfg = (kind === 'teacher' ? state.teacherCfg : state.subjectCfg)[c.dataset.name] || {};
+      const hay = [c.dataset.name, cfg.abbr, cfg.dept].filter(Boolean).join(' ').toLowerCase();
+      const ok = (!q || hay.includes(q)) && (!ngOnly || c.dataset.ng === '1'); c.style.display = ok ? '' : 'none'; if (ok) shown++; });
+    const cnt = document.getElementById(kind + '-search-count'); if (cnt) cnt.textContent = (q || ngOnly) ? `${shown} / ${all}` + (kind === 'teacher' ? '人' : '件') : '';
+  }
   function renderTeacherSettings() {
     const box = $('#teacher-container'); if (!box) return;
     rebuildMastersFromRaw();
@@ -5082,8 +5094,10 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       } else {
         bindMiniCalendar(card, 'tea', key, 'unavailable');
       }
+      card.dataset.name = key; card.dataset.ng = (cfg.allowedMode || Object.values(cfg.unavailable || {}).some(v => v && (v === true || Object.keys(v).length || v.length))) ? '1' : '';
       box.appendChild(card);
     }
+    applyCardFilter('teacher');
   }
 
   // 小さなカレンダー（先生の出勤不可・出勤可能、科目の禁止・許可）。
@@ -18775,6 +18789,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     // ─── F2: 履歴パネル ───
     document.getElementById('btn-history')?.addEventListener('click', openHistoryPanel);
     document.getElementById('btn-guide')?.addEventListener('click', showGuide);
+    document.getElementById('teacher-search')?.addEventListener('input', () => applyCardFilter('teacher'));
+    document.getElementById('teacher-ng-only')?.addEventListener('change', () => applyCardFilter('teacher'));
+    document.getElementById('subject-search')?.addEventListener('input', () => applyCardFilter('subject'));
 
     // ─── F3: コマ検索 ───
     const itemSearchEl = document.getElementById('item-search');
