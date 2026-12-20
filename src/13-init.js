@@ -844,6 +844,7 @@
 
     // ─── F2: 履歴パネル ───
     document.getElementById('btn-history')?.addEventListener('click', openHistoryPanel);
+    document.getElementById('btn-guide')?.addEventListener('click', showGuide);
 
     // ─── F3: コマ検索 ───
     const itemSearchEl = document.getElementById('item-search');
