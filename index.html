@@ -184,7 +184,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>駒入盤（こまいればん）— 時間割作成</title>
-  <link rel="stylesheet" href="style.css?v=6503a0087e" />
+  <link rel="stylesheet" href="style.css?v=d815e6d8aa" />
 </head>
 
 <body class="theme">
@@ -255,6 +255,7 @@
             title="現在の時間割から、各科目1回ずつのテスト返却用特別時間割(既定3日×6限)を生成">🗓️ テスト返却時間割</button>
           <button id="btn-history" class="btn secondary hdr-more-item" title="操作履歴パネル">📜 操作履歴</button>
           <button id="btn-dashboard" class="btn secondary hdr-more-item" title="競合・負荷ダッシュボード">📊 ダッシュボード</button>
+          <button id="btn-guide" class="btn secondary hdr-more-item" title="作業の流れ（4ステップ）の案内を出します">🔰 はじめにの案内</button>
           <div class="hdr-more-sep"></div>
           <button id="btn-reset" class="btn danger hdr-more-item" title="全リセット">⚠ すべてリセット（データを消す）</button>
         </div>
@@ -380,6 +381,7 @@
 
     <!-- input -->
     <section class="view" id="view-input">
+      <div id="guide-box" class="guide-box no-print" style="display:none"></div>
       <div class="toolbar no-print">
         <div class="row gap">
           <button id="btn-add-row" class="btn primary">+ 行追加</button>
@@ -912,7 +914,7 @@
   <script src="xlsx.min.js"></script>
   <!-- Encoding.js for Shift-JIS output (イデアファイルエクスポート用) -->
   <script src="encoding.min.js"></script>
-  <script src="script.js?v=64fde62839"></script>
+  <script src="script.js?v=09c1a78383"></script>
   <script src="puzzle.js?v=69ea38bcb4"></script>
   <script src="ai-proposals.js?v=2d81a1e145"></script>
   <!-- PDF/Canvas libs lazy-loaded on demand by exportPDF() -->

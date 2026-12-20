@@ -1553,6 +1553,7 @@
           if (parsed.roomCfg) state.roomCfg = parsed.roomCfg;
           // per-class 時限数（早帰り等で授業の無い余分なコマをグレー表示）
           state.settings.classPeriodOverride = parsed.classPeriodOverride || {};
+          state.settings.guideOn = false;
           try { const fm = rebuildFixedSlots(); if (Object.keys(fm).length) setTimeout(() => flash(`固定の時間を、今の位置から ${Object.keys(fm).length} 件設定しました（学校設定で確認・修正できます）`, 4000), 600); } catch (e) { }
           sanitizeState('イデア読込');
           invalidateIndex();
@@ -1626,6 +1627,7 @@
     if (data.settings && typeof data.settings === 'object') {
       // 既存settingsに上書き（不完全なキーで壊れないよう）
       Object.assign(state.settings, data.settings);
+      state.settings.guideOn = !!data.settings.guideOn;   // でき上がったファイルでは、はじめにの案内を出したままにしない
       if (!Array.isArray(data.settings.events)) state.settings.events = []; // 行事は読み込んだファイルのものだけにする
       if (!data.settings.ideSource) state.settings.ideSource = null;
       if (!data.settings.fixedSlots) state.settings.fixedSlots = null;

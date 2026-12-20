@@ -154,6 +154,7 @@
     if (state.tab === 'input' && tab !== 'input') { try { autoReflectIfChanged(); } catch (e) { console.error('自動反映', e); } }
     if (tab === 'input' && state.tab !== 'input') { try { markRawBaseline(); } catch (e) { } }
     state.tab = tab;
+    if (tab === 'school' && state.settings.guideOn) state.settings.guideSchool = true;
     // 【7】現在のタブを body に記録（作成画面以外では下の操作バーを隠すため）
     document.body.dataset.tab = tab;
     $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -162,7 +163,7 @@
     if (tab === 'edit') rerenderEdit({ reuse: true });
     if (tab === 'subject') renderSubjectSettings();
     if (tab === 'teacher') renderTeacherSettings();
-    if (tab === 'input') renderInputTable();
+    if (tab === 'input') { renderInputTable(); try { renderGuide(); } catch (e) { console.error('案内', e); } }
     if (tab === 'school') renderSchoolSettings();
     if (tab === 'print') { applyPrintLayoutToUI(); renderPrint(); }
   }
@@ -170,7 +171,7 @@
   function rerenderAll() {
     syncDaysFromSettings();
     // keep current tab
-    if (state.tab === 'input') renderInputTable();
+    if (state.tab === 'input') { renderInputTable(); try { renderGuide(); } catch (e) { console.error('案内', e); } }
     if (state.tab === 'school') renderSchoolSettings();
     if (state.tab === 'subject') renderSubjectSettings();
     if (state.tab === 'teacher') renderTeacherSettings();

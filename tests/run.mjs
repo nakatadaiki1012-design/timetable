@@ -2043,6 +2043,35 @@ await test('画面の整理: 作成画面の上の段が2段におさまり、�
   await pg.close2();
 });
 
+await test('はじめにの案内: 授業が0件の時に4ステップの案内が出て、授業を取り込むと2に ✓、閉じると消え、「その他」から再び出せる', async () => {
+  const src = await openApp();
+  const tmp = path.join(FIX, '..', '.tmp-guide-' + Date.now()); fs.mkdirSync(tmp, { recursive: true });
+  try {
+    await src.evaluate(() => document.getElementById('tab-input').click()); await src.waitForTimeout(300);
+    assert(await src.evaluate(() => document.getElementById('guide-box').style.display === 'none'), 'データがある時に案内が出た');
+    await src.click('#btn-xl-template'); await src.waitForTimeout(150);
+    const [dl] = await Promise.all([src.waitForEvent('download'), src.getByText('今のデータ入り').click()]);
+    const data = path.join(tmp, 'data.xlsx'); await dl.saveAs(data); await src.close2();
+    const pg = await openApp({ load: false });
+    const st = () => pg.evaluate(() => { const b = document.getElementById('guide-box'); return { vis: b.style.display !== 'none' && b.getBoundingClientRect().height > 50, n: b.querySelectorAll('.guide-step').length, done: [...b.querySelectorAll('.guide-step.done')].map(e => e.dataset.step).join() }; });
+    let r = await st(); assert(r.vis && r.n === 4 && r.done === '', '空の状態で案内が出ない: ' + JSON.stringify(r));
+    await pg.setInputFiles('#xl-file', data); await pg.waitForTimeout(500);
+    await pg.evaluate(() => document.getElementById('modal-ok').click()); await pg.waitForTimeout(600);
+    await pg.evaluate(() => document.getElementById('tab-input').click()); await pg.waitForTimeout(300);
+    r = await st(); assert(r.vis && r.done.split(',').includes('2'), '授業を取り込んでも2に ✓ が付かない: ' + JSON.stringify(r));
+    await pg.click('#guide-box [data-guide="school"]'); await pg.waitForTimeout(300);
+    assert(await pg.evaluate(() => state.tab === 'school'), '学校設定へ飛ばない');
+    await pg.evaluate(() => document.getElementById('tab-input').click()); await pg.waitForTimeout(300);
+    r = await st(); assert(r.done.split(',').includes('1'), '学校設定を開いても1に ✓ が付かない: ' + JSON.stringify(r));
+    await pg.click('#guide-box [data-guide="close"]'); await pg.waitForTimeout(200);
+    r = await st(); assert(!r.vis, '閉じても案内が残る');
+    await pg.evaluate(() => document.getElementById('btn-guide').click()); await pg.waitForTimeout(300);
+    r = await st(); assert(r.vis, '「その他」から案内を出せない');
+    assert(!pg.errs.length, pg.errs.join(' | '));
+    await pg.close2();
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
