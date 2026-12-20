@@ -167,7 +167,7 @@
       <div class="bp-note">学年ごとのグループを、同じ日に続けた時限へ置きます。日ごとに順番を逆にします（準備と片付けの当番が入れ替わるように）。<br>ほかのコマ・固定コマとはぶつけず、ルールの点数と昼休みまたぎが一番小さい並べ方を選びます。置いたコマはロックします。</div>
       <div class="bp-row"><label>科目名のキーワード <input id="bp-kw" value="${escapeAttr(kwSaved)}" style="width:8em"></label><span class="muted small">（「保健」を含む科目は除きます）</span><label>探す時間 <select id="bp-sec"><option>5</option><option selected>10</option><option>30</option><option>60</option></select> 秒</label></div>
       <div id="bp-list" class="bp-list">${render(kwSaved)}</div>
-      <div class="bp-row"><button id="bp-run" class="btn primary" type="button">連続配置する</button><span id="bp-msg" class="small"></span></div><div id="bp-result"></div></div>`, null, '閉じる', null, () => {
+      <div class="bp-row"><button id="bp-run" class="btn primary btn-run" type="button">連続配置する</button><span id="bp-msg" class="small"></span></div><div id="bp-result"></div></div>`, null, '閉じる', null, () => {
       const kwEl = document.getElementById('bp-kw'); const list = document.getElementById('bp-list');
       kwEl.oninput = () => { list.innerHTML = render(kwEl.value); };
       list.addEventListener('click', (ev) => { const b = ev.target.closest && ev.target.closest('[data-man-reset]'); if (!b) return; const man = (state.settings.blockManual ||= {}); delete man[b.dataset.manReset]; markDirty('blockManual'); const open = true; list.innerHTML = render(kwEl.value); if (open) list.querySelector('.bp-manual').open = true; });

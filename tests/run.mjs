@@ -2072,6 +2072,28 @@ await test('はじめにの案内: 授業が0件の時に4ステップの案内�
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
+await test('一から組み直すの初期値と押し間違い防止: 在庫が多い時は20分・少ない時は5分、「閉じる」は控えめ、問題の一覧に「🎯 解く」があり、許容は確認してから', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(300);
+  await pg.evaluate(() => document.getElementById('btn-rebuild').click()); await pg.waitForTimeout(300);
+  const a = await pg.evaluate(() => ({ min: document.getElementById('rb-min').value, quiet: document.getElementById('modal-ok').classList.contains('modal-close-quiet'), run: document.getElementById('rb-run').classList.contains('btn-run'), old: /はじめに在庫にあるコマ/.test(document.getElementById('modal-msg').innerText) }));
+  assert(a.min === '5' && a.quiet && a.run && !a.old, '在庫が少ない時の画面が違う: ' + JSON.stringify(a));
+  await pg.evaluate(() => document.getElementById('modal-ok').click()); await pg.waitForTimeout(200);
+  await pg.evaluate(() => { const ids = Object.keys(state.items); ids.slice(0, Math.ceil(ids.length * 0.5)).forEach(id => { delete state.placements[id]; }); invalidateIndex(); rerenderAll(); document.getElementById('btn-rebuild').click(); }); await pg.waitForTimeout(300);
+  assert(await pg.evaluate(() => document.getElementById('rb-min').value) === '20', '在庫が多い時に20分にならない');
+  await pg.evaluate(() => document.getElementById('modal-ok').click()); await pg.waitForTimeout(200);
+  const q = await pg.evaluate(() => { showModalHTML('確認', 'x', null, 'OK', 'キャンセル'); const r = document.getElementById('modal-ok').classList.contains('primary'); document.getElementById('modal-cancel').click(); return r; });
+  assert(q, 'ふつうの確認画面の OK まで控えめになった');
+  await pg.close2();
+  const p2 = await openApp();
+  await p2.evaluate(() => document.getElementById('tab-edit').click()); await p2.waitForTimeout(300);
+  await p2.click('#btn-solve-problem'); await p2.waitForSelector('.ps-go');
+  await p2.click('.ps-go'); await p2.waitForTimeout(300);
+  assert(await p2.evaluate(() => !!document.querySelector('.ps-item.on') && document.getElementById('ps-result').innerText.length > 0), '「🎯 解く」で解き始めない');
+  assert(!p2.errs.length, p2.errs.join(' | '));
+  await p2.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

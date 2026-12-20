@@ -71,7 +71,7 @@
     showModalHTML('🚪 この時間を空ける', `<div class="ps-wrap">
       <div class="ps-note">${escapeHtml(name)} 先生の授業を、選んだ時間から別の時間へ動かす案を探します（出張・研修など）。その時間には、この先生のほかの授業も入れません。</div>
       <div class="bp-row"><label>空ける時間 <select id="ev-scope">${Object.entries(EVICT_SCOPES).map(([k, v]) => `<option value="${k}">${DAYJP[day]}曜 ${k === 'slot' ? p + '限' : ''} ${v}</option>`).join('')}</select></label>
-        <button id="ev-run" class="btn primary" type="button">案を探す</button><span id="ev-msg" class="small"></span></div>
+        <button id="ev-run" class="btn primary btn-run" type="button">案を探す</button><span id="ev-msg" class="small"></span></div>
       <div id="ev-out"></div></div>`, null, '閉じる', null, () => {
       const $id = (x) => document.getElementById(x);
       $id('ev-run').onclick = async () => {

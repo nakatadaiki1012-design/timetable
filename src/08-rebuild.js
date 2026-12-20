@@ -135,20 +135,22 @@
   function openRebuildDialog() {
     const unpl = Object.keys(state.items).filter(id => !(state.placements[id] && state.placements[id].day)); const nKeep = unpl.filter(isKeepStock).length; const nPut = unpl.length - nKeep;
     const stockNote = unpl.length ? `<div class="ps-note rb-stock-note">📦 在庫の <b>${nPut}コマ</b> も置きます。${nKeep ? `「置かないコマ」の印のある ${nKeep}コマ（参観など）は置きません。` : ''}置きたくないコマは、在庫で右クリック →「このコマは置かない」。</div>` : '';
+    const many = nPut >= Object.keys(state.items).length * 0.3 && nPut > 0;   // 在庫が多い（一から作る）時は、じっくり改善の初期値を20分に
+    const minOpt = [1, 3, 5, 10, 20, 30].map(m => `<option value="${m}"${m === (many ? 20 : 5) ? ' selected' : ''}>${m}分</option>`).join('');
     showModalHTML('🔁 一から組み直す', `<div class="ps-wrap">${stockNote}
-      <div class="ps-note">固定のコマ（ロック・改善で動かさない科目）以外をいったん在庫に戻し、ブロック配置 → AI配置 → 違反の解消 → 残りを詰める → じっくり改善 の順に組み直します。<br>今の版はスナップショットに残し、終わったら前の版と比べて、どちらを使うか選べます。はじめに在庫にあるコマ（参観など）は置きません。</div>
+      <div class="ps-note">固定のコマ（ロック・改善で動かさない科目）以外をいったん在庫に戻し、ブロック配置 → AI配置 → 違反の解消 → 残りを詰める → じっくり改善 の順に組み直します。<br>今の版はスナップショットに残し、終わったら前の版と比べて、どちらを使うか選べます。「このコマは置かない」の印を付けたコマ（参観など）は置きません。</div>
       <div class="bp-row"><label><input type="checkbox" id="rb-block" checked> 体育ブロックも組み直す（🏃 連続配置の設定のとおり）</label></div>
       <div class="bp-row"><label>在庫が残った時にやり直す回数 <select id="rb-tries"><option value="1">やり直さない</option><option value="3" selected>3回まで</option><option value="5">5回まで</option><option value="8">8回まで</option></select></label> <span class="small">（全部入ったら、そこで終わり。入らなかったコマは次の回で先に置き、一番良かった回を残します）</span></div>
-      <div class="bp-row"><label>じっくり改善 <select id="rb-min"><option value="1">1分</option><option value="3">3分</option><option value="5" selected>5分</option><option value="10">10分</option><option value="20">20分</option><option value="30">30分</option></select></label></div>
+      <div class="bp-row"><label>じっくり改善 <select id="rb-min">${minOpt}</select></label>${many ? ' <span class="small">（在庫が多いので、20分にしてあります）</span>' : ''}</div>
       <div class="ps-note" style="margin-top:4px">⏱ じっくり改善の時間の目安：仕上げ済みの版を整え直すなら5〜10分。固定のコマ以外を一から作る時は、<b>20分以上</b>がおすすめです（短いと「同じ日に2回」などが残りやすくなります）。</div>
-      <div class="bp-row"><button id="rb-run" class="btn primary" type="button">組み直す</button><span id="rb-msg" class="small"></span></div>
+      <div class="bp-row"><button id="rb-run" class="btn primary btn-run" type="button">🔁 組み直す</button><span id="rb-msg" class="small"></span></div>
       <div id="rb-out"></div></div>`, null, '閉じる', null, () => {
       const btn = document.getElementById('rb-run'); const msg = document.getElementById('rb-msg');
       btn.onclick = async () => {
         if (rebuildIsRunning()) { rebuildStop(); btn.textContent = '止めています…'; return; }
         btn.textContent = '⏹ 止める';
         const r = await rebuildFromScratch({ minutes: Number(document.getElementById('rb-min').value), tries: Number(document.getElementById('rb-tries').value), reblock: document.getElementById('rb-block').checked, onStep: (t) => { msg.textContent = t; } });
-        btn.textContent = '組み直す';
+        btn.textContent = '🔁 組み直す';
         if (!r || r.stopped) { msg.textContent = '止めました（前の版はスナップショットに残っています）'; return; }
         msg.textContent += r.left ? `　在庫に ${r.left}コマ残りました（${r.tries}回やり直して一番良かった回）` : (r.tries > 1 ? `　（${r.tries}回目で全部入りました）` : '');
         const cmp = compareVersionsHTML([{ name: '前の版', placements: r.before }, { name: '組み直した版', placements: state.placements }]);
