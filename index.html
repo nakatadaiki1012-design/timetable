@@ -184,7 +184,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>駒入盤（こまいればん）— 時間割作成</title>
-  <link rel="stylesheet" href="style.css?v=5e00f6f87d" />
+  <link rel="stylesheet" href="style.css?v=ebad4ec3b1" />
 </head>
 
 <body class="theme">
@@ -220,23 +220,11 @@
         <span id="autosave-text">保存済み</span>
       </div>
       <div id="msg" class="msg"></div>
-      <button id="btn-analyze" class="btn secondary" style="background:#8b5cf6;color:#fff;border:none;"
-        title="問題分析">📊</button>
-      <button id="btn-heatmap" class="btn secondary" title="違反ヒートマップ ON/OFF">🌡️</button>
-      <span class="hdr-sep" aria-hidden="true"></span>
-      <button id="btn-kouza" class="btn secondary" title="学年ごとの「授業×クラス」の担当者一覧。Excel に書き出せます" style="background:#7c3aed;border:none;">📋 担当者一覧</button>
-      <button id="btn-all-teachers" class="btn secondary" title="全教員一覧（タイル表示）"
-        style="background:#0e7490;border:none;">👥 教員一覧</button>
-      <button id="btn-all-classes" class="btn secondary" title="全クラス一覧（タイル表示）"
-        style="background:#0f766e;border:none;">🏫 クラス一覧</button>
-      <span class="hdr-sep" aria-hidden="true"></span>
       <button id="btn-project-save" class="btn secondary" style="background:#059669;color:#fff;border:none"
         title="プロジェクト全体（データ登録・科目/教員設定・配置）をファイルに保存">💾 保存</button>
       <button id="btn-project-load" class="btn secondary" style="background:#0369a1;color:#fff;border:none"
         title="保存したプロジェクトファイルを読み込む">📂 読込</button>
       <input id="project-load-file" type="file" accept=".ide,.idex,.classmatch,.json" hidden />
-      <span class="hdr-sep" aria-hidden="true"></span>
-      <button id="btn-fix-dup-all" class="btn secondary" title="二重（教員/クラス/教室）とクラスの時限上限・禁則などの違反をまとめて解消：違反しているコマを在庫へ退避（ロック・改善で動かさない科目は外しません）">🧹 違反をまとめて解消</button>
       <span class="hdr-sep" aria-hidden="true"></span>
       <button id="btn-undo" class="btn secondary" title="元に戻す (Ctrl+Z)">↩</button>
       <button id="btn-redo" class="btn secondary" title="やり直し (Ctrl+Y)">↪</button>
@@ -244,6 +232,14 @@
       <details class="hdr-more" id="hdr-more">
         <summary class="btn secondary" title="その他のツール">⚙ その他 ▾</summary>
         <div class="hdr-more-panel">
+          <button id="btn-kouza" class="btn secondary hdr-more-item" title="学年ごとの「授業×クラス」の担当者一覧。Excel に書き出せます">📋 担当者一覧</button>
+          <button id="btn-all-teachers" class="btn secondary hdr-more-item" title="全教員一覧（タイル表示）">👥 教員一覧</button>
+          <button id="btn-all-classes" class="btn secondary hdr-more-item" title="全クラス一覧（タイル表示）">🏫 クラス一覧</button>
+          <div class="hdr-more-sep"></div>
+          <button id="btn-analyze" class="btn secondary hdr-more-item" title="問題分析">📊 問題分析</button>
+          <button id="btn-heatmap" class="btn secondary hdr-more-item" title="違反ヒートマップ ON/OFF">🌡️ 違反の色分け（ヒートマップ）</button>
+          <button id="btn-fix-dup-all" class="btn secondary hdr-more-item" title="二重（教員/クラス/教室）とクラスの時限上限・禁則などの違反をまとめて解消：違反しているコマを在庫へ退避（ロック・改善で動かさない科目は外しません）">🧹 違反をまとめて解消</button>
+          <div class="hdr-more-sep"></div>
           <button id="btn-lock-all" class="btn secondary hdr-more-item" title="配置済みのコマをすべてロック">🔒 全ロック</button>
           <button id="btn-unlock-all" class="btn secondary hdr-more-item" title="すべてのロックを解除">🔓 全解除</button>
           <button id="btn-mobile-toggle" class="btn secondary hdr-more-item" title="スマホ向けの画面とパソコン向けの画面を切り替え">📱 スマホ表示</button>
