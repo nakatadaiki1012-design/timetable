@@ -7656,3 +7656,10 @@ body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #split-prop,
 body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #prop-panel.collapsed { display: none !important; }
 body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #prop-panel:not(.collapsed) { position: absolute; left: 0; bottom: 0; width: var(--dockW, 232px) !important; min-width: 0; height: calc(57% - 4px); z-index: 6; overflow: auto; }
 body.prop-docked:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #stock-panel { align-self: flex-start; height: calc(43% - 4px); }
+
+/* 教員設定・科目設定の「名前で探す」 */
+.card-search { display: inline-flex; align-items: center; gap: 10px; margin-left: 10px; }
+.card-search input[type=search] { width: 220px; padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 999px; font-size: 13px; }
+.card-search input[type=search]:focus { outline: 2px solid #93c5fd; border-color: #60a5fa; }
+.card-search .chk { font-size: 12px; white-space: nowrap; }
+body.mobile .card-search { margin-left: 0; flex-wrap: wrap; }

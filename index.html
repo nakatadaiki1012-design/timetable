@@ -184,7 +184,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>駒入盤（こまいればん）— 時間割作成</title>
-  <link rel="stylesheet" href="style.css?v=f691fcd55a" />
+  <link rel="stylesheet" href="style.css?v=5e00f6f87d" />
 </head>
 
 <body class="theme">
@@ -451,7 +451,7 @@
       <div class="toolbar no-print">
         <div class="toolbar-left">
           <strong>科目設定</strong>
-          <span class="muted">自動色 / 略称 / 教科 / 固定禁則 / 1日複数不可 / 1日上限（時数）</span>
+          <span class="card-search"><input id="subject-search" type="search" placeholder="🔍 科目の名前で探す" autocomplete="off" /><span id="subject-search-count" class="muted small"></span></span>
         </div>
         <div class="spacer"></div>
         <div class="row gap wrap" style="align-items:center;justify-content:flex-end">
@@ -485,7 +485,7 @@
       <div class="toolbar no-print">
         <div class="toolbar-left">
           <strong>教員設定</strong>
-          <span class="muted">略称 / 教科(参考) / 出勤不可 / 1日上限 / 連続上限（昼休みで切る）</span>
+          <span class="card-search"><input id="teacher-search" type="search" placeholder="🔍 先生の名前で探す" autocomplete="off" /><label class="chk"><input type="checkbox" id="teacher-ng-only"> 出勤不可がある先生だけ</label><span id="teacher-search-count" class="muted small"></span></span>
         </div>
         <div class="spacer"></div>
         <button id="btn-tea-inferdept" class="btn secondary" title="教員の教科(参考)が空なら、担当科目の教科から推定して入れる">教科推定</button>
@@ -914,7 +914,7 @@
   <script src="xlsx.min.js"></script>
   <!-- Encoding.js for Shift-JIS output (イデアファイルエクスポート用) -->
   <script src="encoding.min.js"></script>
-  <script src="script.js?v=4689cadfd9"></script>
+  <script src="script.js?v=bf43df6d54"></script>
   <script src="puzzle.js?v=69ea38bcb4"></script>
   <script src="ai-proposals.js?v=2d81a1e145"></script>
   <!-- PDF/Canvas libs lazy-loaded on demand by exportPDF() -->

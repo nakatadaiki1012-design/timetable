@@ -845,6 +845,9 @@
     // ─── F2: 履歴パネル ───
     document.getElementById('btn-history')?.addEventListener('click', openHistoryPanel);
     document.getElementById('btn-guide')?.addEventListener('click', showGuide);
+    document.getElementById('teacher-search')?.addEventListener('input', () => applyCardFilter('teacher'));
+    document.getElementById('teacher-ng-only')?.addEventListener('change', () => applyCardFilter('teacher'));
+    document.getElementById('subject-search')?.addEventListener('input', () => applyCardFilter('subject'));
 
     // ─── F3: コマ検索 ───
     const itemSearchEl = document.getElementById('item-search');

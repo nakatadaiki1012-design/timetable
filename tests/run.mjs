@@ -2113,6 +2113,28 @@ await test('選んだコマの印とプロパティの欄: 印は数字だけを
   await pg.close2();
 });
 
+await test('教員設定・科目設定の検索: 名前を打つと合うカードだけになり、「出勤不可がある先生だけ」でも絞れ、消すと全員に戻る', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-teacher').click()); await pg.waitForTimeout(400);
+  const vis = (kind) => pg.evaluate((k) => [...document.querySelectorAll('#' + k + '-container > .card')].filter(c => c.style.display !== 'none').map(c => c.dataset.name), kind);
+  const all = await vis('teacher');
+  await pg.fill('#teacher-search', '先生A'); await pg.waitForTimeout(150);
+  let v = await vis('teacher');
+  assert(v.length > 0 && v.length < all.length && v.every(n => n.includes('先生A')), '名前で絞れない: ' + v.join());
+  assert(/\d+ \/ \d+人/.test(await pg.evaluate(() => document.getElementById('teacher-search-count').textContent)), '何人中何人かが出ない');
+  await pg.fill('#teacher-search', ''); await pg.waitForTimeout(150);
+  assert((await vis('teacher')).length === all.length, '消しても全員に戻らない');
+  const exp = await pg.evaluate(() => { const k = Object.keys(state.teacherCfg); state.teacherCfg[k[0]].unavailable = { Mon: [1, 2] }; for (const x of k.slice(1)) { state.teacherCfg[x].unavailable = {}; state.teacherCfg[x].allowedMode = false; } state.teacherCfg[k[0]].allowedMode = false; renderTeacherSettings(); return k[0]; });
+  await pg.check('#teacher-ng-only'); await pg.waitForTimeout(150);
+  v = await vis('teacher'); assert(v.length === 1 && v[0] === exp, '出勤不可がある先生だけにならない: ' + v.join());
+  await pg.evaluate(() => document.getElementById('tab-subject').click()); await pg.waitForTimeout(400);
+  const sAll = await vis('subject');
+  await pg.fill('#subject-search', '数学'); await pg.waitForTimeout(150);
+  v = await vis('subject'); assert(v.length > 0 && v.length < sAll.length, '科目が絞れない: ' + v.join());
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
