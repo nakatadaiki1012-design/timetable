@@ -754,6 +754,10 @@
     // 【C-3】何も選択していない時はプロパティ欄を細く畳み、時間割の表示面積を最大化する
     const panel = $('#prop-panel');
     if (panel) panel.classList.toggle('collapsed', !!state.ui.propOn && !state.ui.selectedId);
+    // 在庫が左にある時、プロパティの欄は在庫の下に出す（時間割を横に押さない）。幅は在庫に合わせる
+    try { const sp = document.getElementById('stock-panel'); const open = !!(panel && state.ui.propOn && state.ui.selectedId);
+      if (open && sp && !document.body.classList.contains('prop-docked')) panel.style.setProperty('--dockW', sp.offsetWidth + 'px');
+      document.body.classList.toggle('prop-docked', open); } catch (e) { }
     if (!state.ui.propOn) { box.innerHTML = ''; return; }
     const id = state.ui.selectedId;
     if (!id) {
