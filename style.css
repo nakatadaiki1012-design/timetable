@@ -7655,7 +7655,7 @@ body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) .edit-layout { p
 body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #split-prop,
 body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #prop-panel.collapsed { display: none !important; }
 body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #prop-panel:not(.collapsed) { position: absolute; left: 0; bottom: 0; width: var(--dockW, 232px) !important; min-width: 0; height: calc(57% - 4px); z-index: 6; overflow: auto; }
-body.prop-docked:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) #stock-panel { align-self: flex-start; height: calc(43% - 4px); }
+body:not(.mobile):not(.stock-top):not(.fit-all):not(.prop-hide) .edit-layout.prop-docked #stock-panel { align-self: flex-start; height: calc(43% - 4px); }
 
 /* 教員設定・科目設定の「名前で探す」 */
 .card-search { display: inline-flex; align-items: center; gap: 10px; margin-left: 10px; }
@@ -7666,3 +7666,9 @@ body.mobile .card-search { margin-left: 0; flex-wrap: wrap; }
 
 /* 選んだコマの帯は、作成画面の時だけ出す */
 body:not([data-tab="edit"]) .cm-status, body:not([data-tab="edit"]) .cm-tip { display: none !important; }
+
+/* 表のスクロールを軽く：動かすたびに全部を塗り直さず、描いた絵をそのまま動かす */
+#grid-wrapper { will-change: scroll-position; }
+
+/* 教員設定・科目設定：画面に見えていないカードは、配置の計算を後回しにする（タブの切り替えを軽く） */
+#teacher-container > .card, #subject-container > .card { content-visibility: auto; contain-intrinsic-size: auto 430px; }

@@ -83,7 +83,13 @@
     return { short: `+${Math.round(g.delta)}点`, long: `置けますが、ルールの点数が ${Math.round(g.delta)} 点増えます（+${cfg.cD}点までが目安）` };
   }
   // 速い方法: そのまま置ける／ぶつかるコマ1つを一番良い空きへ
+  // 同じコマ・同じ時間割なら、速い方法の結果は使い回す（プロパティの欄とマスの印で2回計算していた）
+  let _cmQuickCache = null;
   function cellQuickPlans(id) {
+    const c = _cmQuickCache; if (c && c.id === id && c.ver === _sugDataVer) return c.q;
+    const q = _cellQuickPlansCore(id); _cmQuickCache = { id, ver: _sugDataVer, q }; return q;
+  }
+  function _cellQuickPlansCore(id) {
     const E = createSugEngine(); for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true;
     const orig = {}; for (const x of E.ids) orig[x] = E.pos[x];
     const start = orig[id]; if (start >= 0) E.move(id, -1);

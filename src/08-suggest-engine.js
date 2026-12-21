@@ -205,7 +205,7 @@
           expanded++;
         }
         E.undoTo(root);
-        if (performance.now() - lastYield > 20) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); }
+        if (performance.now() - lastYield > UI_SLICE_MS) { await uiYield(); lastYield = performance.now(); }
       }
       if (performance.now() - t0 > budget) break;
       next.sort((a, b) => a.f - b.f);
@@ -286,7 +286,7 @@
     const it = state.items[id];
     const origin = sugOriginOf(id); const backToOrigin = [];
     const sorted = []; let lastY = performance.now();
-    for (const r of res) { if (performance.now() - lastY > 20) { await new Promise(rr => setTimeout(rr, 0)); lastY = performance.now(); } if (opts.cancel && opts.cancel()) break; sorted.push((() => {
+    for (const r of res) { if (performance.now() - lastY > UI_SLICE_MS) { await uiYield(); lastY = performance.now(); } if (opts.cancel && opts.cancel()) break; sorted.push((() => {
       // 最後にもう一度、今までの判定（validatePlacement）で確かめる
       const backup = {}; for (const m of r.moves) backup[m.id] = state.placements[m.id];
       for (const m of r.moves) state.placements[m.id] = null;

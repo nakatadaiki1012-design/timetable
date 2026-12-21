@@ -950,6 +950,7 @@
       state.placements[id] = { day, period, locked: state.placements[id]?.locked || false };
     }
     invalidateIndex();
+    if (opts && opts.noRender) return true;   // まとめて置く時は、描き直しは呼び出し側が最後に1回だけ行う
     markDirty('place');
     rerenderAll();
     broadcastState();
