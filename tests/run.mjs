@@ -2177,6 +2177,35 @@ await test('表示の切り替えの軽さ: 何も変えずに行き来した時
   await pg.close2();
 });
 
+await test('試しに動かす時の索引: 動かした所だけ書き換えた索引が、全部作り直した索引と同じで、戻した後も元と同じ（提案の画面を軽くする近道が結果を変えない）', async () => {
+  const pg = await openApp();
+  const r = await pg.evaluate(() => {
+    const norm = (idx) => { const o = {}; for (const g of ['tea', 'cls', 'room']) for (const k in idx[g]) for (const d in idx[g][k]) for (const p in idx[g][k][d]) { const a = idx[g][k][d][p]; if (a && a.length) o[g + '|' + k + '|' + d + '|' + p] = [...a].sort().join(','); } return JSON.stringify(Object.keys(o).sort().map(k => k + '=' + o[k])); };
+    const fresh = () => { invalidateIndex(); return norm(buildIndex()); };
+    const base = fresh(); buildIndex();
+    const ids = Object.keys(state.items).filter(id => state.placements[id] && state.placements[id].day);
+    const out = { tempSame: true, backSame: true, nestedSame: true, n: 0 };
+    for (let i = 0; i < 40; i++) {
+      const a = ids[(i * 7) % ids.length], b = ids[(i * 13 + 5) % ids.length]; if (a === b) continue; out.n++;
+      const pa = state.placements[a], pb = state.placements[b];
+      const moves = [{ id: a, day: pb.day, period: pb.period }, { id: b, day: pa.day, period: pa.period }];
+      puzWithTempMoves(moves, () => {
+        const patched = norm(buildIndex()); const real = fresh(); if (patched !== real) out.tempSame = false; buildIndex();
+        // 入れ子（さらに1コマ外す）
+        const c = ids[(i * 5 + 3) % ids.length];
+        if (c !== a && c !== b) puzWithBaseAndRemoved([], c, () => { const p2 = norm(buildIndex()); if (p2 !== fresh()) out.nestedSame = false; });
+      });
+      if (norm(buildIndex()) !== base) out.backSame = false;
+    }
+    return out;
+  });
+  assert(r.n > 20 && r.tempSame, '試しに動かした時の索引が、作り直した索引と違う: ' + JSON.stringify(r));
+  assert(r.nestedSame, '入れ子で外した時の索引が、作り直した索引と違う');
+  assert(r.backSame, '戻した後の索引が、元と違う');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);

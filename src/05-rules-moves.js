@@ -47,6 +47,38 @@
   let __idxCache = null;
   function invalidateIndex() { __idxCache = null; _jisenCache = null; }
 
+  /* 「試しに動かして調べ、元に戻す」時の索引の扱い（提案の画面を開く時などに何十回も行う）。
+     以前は試すたび・戻すたびに索引を全部作り直していた。動かしたコマの所だけ書き換え、戻す時は書き換えた所を元の中身に戻す。
+     使い方: const tok = idxPatchBegin(); → 置き場所を変えるたびに idxPatchMove(tok, id, 前, 後) → 終わったら（置き場所を戻してから）idxPatchEnd(tok) */
+  function idxPatchBegin() { return { idx: __idxCache, saved: new Map() }; }
+  function _idxCell(tok, group, key, day, p, id, add) {
+    const g = tok.idx[group]; let byDay = g[key]; if (!byDay) { if (!add) return; byDay = g[key] = {}; }
+    let cells = byDay[day]; if (!cells) { if (!add) return; cells = byDay[day] = {}; }
+    const sk = group + '\u0001' + key + '\u0001' + day + '\u0001' + p;
+    if (!tok.saved.has(sk)) tok.saved.set(sk, [cells, p, cells[p] ? cells[p].slice() : undefined]);
+    if (add) { (cells[p] ??= []).push(id); }
+    else if (cells[p]) { const a = cells[p].filter(x => x !== id); if (a.length) cells[p] = a; else delete cells[p]; }
+  }
+  function idxPatchMove(tok, id, oldPlc, newPlc) {
+    _jisenCache = null;
+    if (!tok || !tok.idx || __idxCache !== tok.idx) { __idxCache = null; if (tok) tok.broken = true; return; } // 途中で作り直されていたら、いつもの方法に任せる
+    const it = state.items[id]; if (!it) return;
+    for (const [plc, add] of [[oldPlc, false], [newPlc, true]]) {
+      if (!plc || !plc.day) continue;
+      for (let dp = 0; dp < it.span; dp++) { const p = plc.period + dp;
+        for (const tea of (it.teas.length ? it.teas : ['(未)'])) _idxCell(tok, 'tea', tea, plc.day, p, id, add);
+        for (const c of it.cls) _idxCell(tok, 'cls', c, plc.day, p, id, add);
+        for (const r of ((it.rooms?.length) ? it.rooms : ['(未)'])) _idxCell(tok, 'room', r, plc.day, p, id, add);
+      }
+    }
+  }
+  function idxPatchEnd(tok) {
+    _jisenCache = null;
+    if (!tok || !tok.idx) { __idxCache = null; return; }
+    for (const [cells, p, orig] of tok.saved.values()) { if (orig === undefined) delete cells[p]; else cells[p] = orig; }
+    __idxCache = tok.idx; // 置き場所は元に戻っているので、元の索引がそのまま使える
+  }
+  try { window.idxPatchBegin = idxPatchBegin; window.idxPatchMove = idxPatchMove; window.idxPatchEnd = idxPatchEnd; } catch (e) { }
   const _lastSeenPlace = {};
   function buildIndex() {
     if (__idxCache) return __idxCache;
