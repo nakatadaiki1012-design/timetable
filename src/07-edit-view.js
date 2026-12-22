@@ -5,6 +5,7 @@
   window._useDelegatedDnd = true;
   // 表の中身を決めるデータの「指紋」。前に描いた時と同じなら、表を作り直さなくてよい
   let _gridSig = null;
+  let _lastGridMode = null; const _viewStash = new Map(); // 表示の種類 → { sig, nodes }（切り替えを軽くするために取っておく表）
   function gridSignature() {
     try {
       const ui = { ...state.ui, selectedId: null, selectedFrom: '' };
@@ -260,6 +261,24 @@
   // ・「文字」と「マスの幅」が前と同じコマは何もしない
   // ・一度測ったコマは「文字の本来の幅」を覚えておき、マスの幅が変わっても計算だけで合わせ直す
   //   （以前は幅が変わるたびに全コマの大きさを戻して測り直していて、表全体の配置計算が余分に2回走っていた）
+  // 文字の基準の大きさが変わる設定（密度・文字の大きさ・表示の種類）。変わったら、覚えた値は使わない
+  function fitEpoch() { const wrap = document.getElementById('grid-wrapper'); return (wrap?.dataset.dl || '') + '|' + (state.ui.fontStep || 0) + '|' + (state.ui.viewMode || '') + '|' + (document.body.className || ''); }
+  /* 前に合わせた文字の大きさを覚えておき、表を作り直す時は「画面に出す前」に付けておく。
+     こうすると、出した後に大きさを直す → もう一度並べ直す、という二度手間がなくなる（表示の切り替えが軽くなる）。
+     マスの幅が前と違っていた時は、fitLessonText がいつもどおり合わせ直す */
+  const __fitMemo = new Map();
+  const _fitMemoKey = (epoch, el, text) => epoch + '\u0001' + el.className.replace(/\s*\bfit2\b/, '') + '\u0001' + text;
+  function prefitLessonText(rootEl) {
+    if (!__fitMemo.size || !rootEl) return;
+    const epoch = fitEpoch();
+    for (const el of rootEl.querySelectorAll('td .lesson .l1 .subj, td .lesson .l2')) {
+      const text = el.textContent; const rec = __fitMemo.get(_fitMemoKey(epoch, el, text)); if (!rec) continue;
+      if (rec.fs) el.style.setProperty('font-size', rec.fs, 'important');
+      if (rec.two) { el.classList.add('fit2'); if (rec.maxH) el.style.setProperty('max-height', rec.maxH, 'important'); }
+      if (rec.tight) { const card = el.closest('.lesson'); if (card) card.classList.add('fit2-tight'); }
+      el.__ep = epoch; el.__txt = text; el.__tw = rec.tw; el.__fs0 = rec.fs0; el.__fitW = rec.fitW; el.__pre = rec.cw;
+    }
+  }
   function fitLessonText() {
     const root = document.getElementById('grid'); if (!root) return;
     __fitOnly = null;
@@ -267,7 +286,7 @@
     const MIN = 7;
     const wrap = document.getElementById('grid-wrapper');
     // 文字の基準の大きさが変わる設定（密度・文字の大きさ・表示の種類）が変わったら、覚えた値は使わない
-    const epoch = (wrap?.dataset.dl || '') + '|' + (state.ui.fontStep || 0) + '|' + (state.ui.viewMode || '') + '|' + (document.body.className || '');
+    const epoch = fitEpoch();
     const writes = [], redo = [];
     // 1行に入れると読めない大きさ（9px未満）になる時は、コマの中に縦の空きがあれば2行に折り返して大きい字で見せる
     const cands = [];
@@ -285,6 +304,7 @@
       const key = epoch + '|' + cw + '|' + text;
       if (el.__fk === key) continue;
       if (!cw) continue;
+      if (el.__pre != null) { const pre = el.__pre; el.__pre = null; if (pre === cw) { el.__fk = key; continue; } } // 先に付けておいた大きさがそのまま合う
       const known = el.__ep === epoch && el.__txt === text;
       if (known && el.__tw) {                       // 文字の本来の幅を知っている → 計算だけ
         writes.push(cw >= el.__tw - 0.5 ? [el, ''] : fitSize(el, cw, el.__tw, text));
@@ -315,6 +335,10 @@
     }
     for (const [el, fs, two, tight, maxH] of writes) { if (fs === '') el.style.fontSize = ''; else el.style.setProperty('font-size', fs + 'px', 'important'); el.classList.toggle('fit2', !!two); if (two) el.style.setProperty('max-height', Math.floor(maxH) + 'px', 'important'); else el.style.removeProperty('max-height'); // 高さの上限を決めて、コマを押し広げない
       const card = el.closest('.lesson'); if (card && el.classList.contains('l2')) card.classList.toggle('fit2-tight', !!tight); }
+    // 合わせた結果を覚えておく（次に同じ表を作る時に、出す前に付ける）
+    if (!redo.length) { if (__fitMemo.size > 30000) __fitMemo.clear();
+      for (const el of els) { if (!el.__fk || el.__ep !== epoch) continue; const k = _fitMemoKey(epoch, el, el.__txt); if (__fitMemo.has(k) && __fitMemo.get(k).cw === el.clientWidth) continue;
+        __fitMemo.set(k, { cw: el.clientWidth, fs: el.style.fontSize, two: el.classList.contains('fit2'), maxH: el.style.maxHeight, tight: el.classList.contains('l2') && !!el.closest('.lesson.fit2-tight'), tw: el.__tw, fs0: el.__fs0, fitW: el.__fitW }); } }
     if (redo.length) {
       for (const el of redo) { el.style.fontSize = ''; el.style.removeProperty('max-height'); el.classList.remove('fit2'); el.__ep = null; el.__fk = null; }
       queueFitLessonText(); // 次の描画の時に、戻した大きさで測り直す
@@ -495,9 +519,33 @@
     const root = document.createElement('div');
     try { clearRelatedHighlight(); } catch (e) { } // 描き直し時に薄い表示が残らないように
     try { syncEditRadios(); } catch (e) { }
+    const prevSig = _gridSig, prevMode = _lastGridMode;
     _gridSig = null; // 描いている途中で失敗した時に「描き終えた」と取り違えないよう、最後に付け直す
     setTimeout(() => { _gridSig = gridSignature(); }, 0);
     const mode = state.ui.viewMode;
+    /* 表示（教員／クラス／教室）を切り替える時：何も変わっていなければ、前に作ったその表示の表をそのまま出す（作り直さない）。
+       いま出ている表は、次に戻ってきた時のために取っておく。データや設定が少しでも変わっていれば、いつもどおり作り直す */
+    try {
+      const heat = (typeof _heatmapActive !== 'undefined' && _heatmapActive) ? 'h' : '';
+      if (prevMode && prevMode !== mode && !_fitAll) {
+        const keep = prevSig && live.querySelector(':scope > table.timetable') ? { sig: prevSig + heat, nodes: [...live.childNodes] } : null;
+        const st = _viewStash.get(mode); _viewStash.delete(mode);
+        const hit = st && st.sig === gridSignature() + heat;
+        if (keep) { // 取っておく表から、選んだコマの印などの一時的な飾りを外す
+          for (const n of keep.nodes) { if (!n.querySelectorAll) continue; n.querySelectorAll('.cm-badge, .slot-grade-badge, .ev-banner').forEach(x => x.remove()); n.querySelectorAll('.cm-cell, .cm-pending').forEach(x => x.classList.remove('cm-cell', 'cm-pending')); }
+          keep.nodes = keep.nodes.filter(n => !(n.classList && n.classList.contains('ev-banner')));
+        }
+        if (hit) {
+          live.replaceChildren(...st.nodes); if (keep) _viewStash.set(prevMode, keep);
+          _lastGridMode = mode; __fitOnly = null;
+          try { updateGridSelection(); } catch (e) { }
+          if (heat) requestAnimationFrame(() => { try { applyHeatmap(); } catch (e) { } });
+          return;
+        }
+        if (keep) _viewStash.set(prevMode, keep);
+      } else if (prevMode === mode) { /* 同じ表示のままの描き直し → 取ってある別の表示は、次に比べた時に古ければ捨てられる */ }
+    } catch (e) { _viewStash.clear(); }
+    _lastGridMode = mode;
     const keysAll = getAxisKeys(mode);
     const keys = keysAll.filter(rowMatchesFilter);
     const adays = activeDays();
@@ -846,13 +894,13 @@
         const o = [...oldT.tBodies[0].rows], n = [...newT.tBodies[0].rows];
         if (o.length === n.length && o.every((tr, i) => tr.dataset.row === n[i].dataset.row)) {
           const changed = [];
-          for (let i = 0; i < n.length; i++) if (o[i].__sig !== n[i].__sig) { o[i].replaceWith(n[i]); changed.push(n[i]); }
+          for (let i = 0; i < n.length; i++) if (o[i].__sig !== n[i].__sig) { try { prefitLessonText(n[i]); } catch (e) { } o[i].replaceWith(n[i]); changed.push(n[i]); }
           __fitOnly = changed; // 文字の大きさの測り直しも、差し替えた行だけでよい
           morphed = true;
         }
       }
     } catch (e) { morphed = false; }
-    if (!morphed) { __fitOnly = null; live.replaceChildren(...stage.childNodes); }
+    if (!morphed) { __fitOnly = null; try { prefitLessonText(stage); } catch (e) { } live.replaceChildren(...stage.childNodes); }
     // 残した行に付いている選択の印などを、今の状態に合わせ直す
     try { updateGridSelection(); } catch (e) { }
     if (morphed && !__fitOnly.length) __fitOnly = null;

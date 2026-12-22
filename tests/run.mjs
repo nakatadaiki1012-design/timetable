@@ -2152,6 +2152,31 @@ await test('小さな整理: 選んだコマの帯は作成画面だけに出て
   await pg.close2();
 });
 
+await test('表示の切り替えの軽さ: 何も変えずに行き来した時は前の表をそのまま出し（中身は作り直した時と同じ）、変えた後は新しい中身になり、選んだコマの印が残らない', async () => {
+  const pg = await openApp();
+  await pg.evaluate(() => document.getElementById('tab-edit').click()); await pg.waitForTimeout(500);
+  const sw = async (m) => { await pg.click(`input[name=viewmode][value=${m}]`); await pg.waitForTimeout(450); };
+  const snap = () => pg.evaluate(() => { const t = document.querySelector('#grid table.timetable'); return [...t.tBodies[0].rows].map(tr => tr.dataset.row + ':' + [...tr.querySelectorAll('td[data-day]')].map(td => [...td.querySelectorAll('.lesson')].map(l => l.dataset.id + '/' + l.textContent.replace(/\s+/g, '') + '/' + (l.querySelector('.subj')?.style.fontSize || '')).join('+')).join(',')).join('\n'); });
+  await sw('class'); const c1 = await snap(); const node1 = await pg.evaluate(() => { document.querySelector('#grid table.timetable').__mark = 1; return true; });
+  await sw('teacher'); const t1 = await snap();
+  await sw('class'); const c2 = await snap();
+  assert(c1 === c2, '行き来した後のクラスの表が、前と違う');
+  assert(await pg.evaluate(() => document.querySelector('#grid table.timetable').__mark === 1), '何も変えていないのに、表を作り直している');
+  // 教員の表で1コマ選ぶ（印が出る）→ 外さずにクラスへ → 教員へ戻る：古い印が残らない
+  await sw('teacher'); assert(t1 === await snap(), '行き来した後の教員の表が、前と違う');
+  const id = await pg.evaluate(() => { const l = [...document.querySelectorAll('#grid .lesson[data-id]')][40]; l.click(); return l.dataset.id; });
+  await pg.waitForSelector('#grid .cm-badge', { timeout: 8000 });
+  await sw('class'); await pg.evaluate(() => document.body.click()); await pg.evaluate(() => { document.activeElement && document.activeElement.blur(); }); await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  assert(await pg.evaluate(() => state.ui.selectedId) == null, '選択が外れていない'); await sw('teacher');
+  { const left = await pg.evaluate(() => ['.cm-badge', '.cm-cell', '.lesson.sel'].map(s => s + '=' + document.querySelectorAll('#grid ' + s).length).join(' ')); assert(/=0 .*=0 .*=0$/.test(left), '選んだコマの印が、戻った表に残っている: ' + left); }
+  // 変えた後は、取っておいた表を使わない
+  await pg.evaluate((id) => { state.placements[id] = null; invalidateIndex(); rerenderAll(); }, id); await pg.waitForTimeout(300);
+  await sw('class');
+  assert(await pg.evaluate((id) => !document.querySelector(`#grid .lesson[data-id="${id}"]`), id), '在庫に戻した後のクラスの表が古いまま（コマが残っている）');
+  assert(!pg.errs.length, pg.errs.join(' | '));
+  await pg.close2();
+});
+
 await browser.close(); server.close();
 const ng = results.filter(r => !r.ok);
 console.log(`\n${results.length - ng.length} / ${results.length} 合格`);
