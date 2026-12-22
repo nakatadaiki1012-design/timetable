@@ -756,8 +756,8 @@
     if (panel) panel.classList.toggle('collapsed', !!state.ui.propOn && !state.ui.selectedId);
     // 在庫が左にある時、プロパティの欄は在庫の下に出す（時間割を横に押さない）。幅は在庫に合わせる
     try { const sp = document.getElementById('stock-panel'); const open = !!(panel && state.ui.propOn && state.ui.selectedId);
-      if (open && sp && !document.body.classList.contains('prop-docked')) panel.style.setProperty('--dockW', sp.offsetWidth + 'px');
-      document.body.classList.toggle('prop-docked', open); } catch (e) { }
+      if (open && sp && !document.querySelector('.edit-layout.prop-docked')) panel.style.setProperty('--dockW', sp.offsetWidth + 'px');
+      document.querySelector('.edit-layout')?.classList.toggle('prop-docked', open); } catch (e) { }
     if (!state.ui.propOn) { box.innerHTML = ''; return; }
     const id = state.ui.selectedId;
     if (!id) {
@@ -808,8 +808,9 @@
     $('#prop-lock').onclick = () => { if (plc) toggleLock(id); else flash('未配置'); };
     $('#prop-suggest').onclick = () => openPropSuggestions(id);
     // ◎○△✕ の数（マスの印・提案の画面と同じ計算結果を使う）
-    if (!(plc && plc.locked)) { try { sugSummaryFor(id).then(sum => { const el = document.getElementById('prop-marks'); if (!el || !sum || state.ui.selectedId !== id) return;
-      el.innerHTML = sum.counts.map((n, r) => `<span class="pm-cell pm-${r}"><b>${SUG_MARKS[r]}</b>${n}</span>`).join('') + `<span class="pm-note">マスの数</span>`; el.dataset.counts = sum.counts.join(','); }).catch(() => { }); } catch (e) { } }
+    // 数える計算は、選んだことが画面に出てから始める（クリックの反応を待たせない）
+    if (!(plc && plc.locked)) requestAnimationFrame(() => setTimeout(() => { if (state.ui.selectedId !== id || !state.items[id]) return; try { sugSummaryFor(id).then(sum => { const el = document.getElementById('prop-marks'); if (!el || !sum || state.ui.selectedId !== id) return;
+      el.innerHTML = sum.counts.map((n, r) => `<span class="pm-cell pm-${r}"><b>${SUG_MARKS[r]}</b>${n}</span>`).join('') + `<span class="pm-note">マスの数</span>`; el.dataset.counts = sum.counts.join(','); }).catch(() => { }); } catch (e) { } }, 0));
     $('#prop-reassign').onclick = () => openReassignDialog(id);
     $('#prop-stock').onclick = () => toStock(id);
   }

@@ -447,7 +447,7 @@
     invalidateIndex();
 
     for (const m of moves) {
-      doPlace(m.id, m.day, m.period, null);
+      doPlace(m.id, m.day, m.period, null, { force: false, silent: false, noRender: true }); // 1コマ置くたびに表を描き直さない（最後に1回）
       if (state.placements[m.id]) state.placements[m.id].locked = lockMap[m.id];
     }
 

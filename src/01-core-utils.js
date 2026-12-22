@@ -607,3 +607,15 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return v;
   }
 
+
+  /* 裏で動く計算（提案の案さがしなど）が、操作や画面の動きを待たせないための「一息」。
+     ふだんはすぐ続きに戻る。スクロール・クリック・キー入力の直後は、画面を1コマ描かせてから戻る */
+  let _uiBusyUntil = 0;
+  try { const busy = () => { _uiBusyUntil = performance.now() + 160; };
+    for (const t of ['wheel', 'pointerdown', 'keydown', 'touchstart', 'touchmove', 'scroll', 'dragover']) window.addEventListener(t, busy, { capture: true, passive: true }); } catch (e) { }
+  function uiYield() {
+    let pending = false; try { pending = !!(navigator.scheduling && navigator.scheduling.isInputPending && navigator.scheduling.isInputPending({ includeContinuous: true })); } catch (e) { }
+    if (pending || performance.now() < _uiBusyUntil) return new Promise(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(() => setTimeout(go, 24)); setTimeout(go, 120); });
+    return new Promise(r => setTimeout(r, 0));
+  }
+  const UI_SLICE_MS = 10; // 裏の計算を1回に続ける長さ（画面の1コマ＝約16ミリ秒より短く）

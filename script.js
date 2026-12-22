@@ -607,6 +607,18 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return v;
   }
 
+
+  /* 裏で動く計算（提案の案さがしなど）が、操作や画面の動きを待たせないための「一息」。
+     ふだんはすぐ続きに戻る。スクロール・クリック・キー入力の直後は、画面を1コマ描かせてから戻る */
+  let _uiBusyUntil = 0;
+  try { const busy = () => { _uiBusyUntil = performance.now() + 160; };
+    for (const t of ['wheel', 'pointerdown', 'keydown', 'touchstart', 'touchmove', 'scroll', 'dragover']) window.addEventListener(t, busy, { capture: true, passive: true }); } catch (e) { }
+  function uiYield() {
+    let pending = false; try { pending = !!(navigator.scheduling && navigator.scheduling.isInputPending && navigator.scheduling.isInputPending({ includeContinuous: true })); } catch (e) { }
+    if (pending || performance.now() < _uiBusyUntil) return new Promise(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(() => setTimeout(go, 24)); setTimeout(go, 120); });
+    return new Promise(r => setTimeout(r, 0));
+  }
+  const UI_SLICE_MS = 10; // 裏の計算を1回に続ける長さ（画面の1コマ＝約16ミリ秒より短く）
   /* =======================
      State
   ======================= */
@@ -3959,6 +3971,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       state.placements[id] = { day, period, locked: state.placements[id]?.locked || false };
     }
     invalidateIndex();
+    if (opts && opts.noRender) return true;   // まとめて置く時は、描き直しは呼び出し側が最後に1回だけ行う
     markDirty('place');
     rerenderAll();
     broadcastState();
@@ -8349,7 +8362,13 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     return { short: `+${Math.round(g.delta)}点`, long: `置けますが、ルールの点数が ${Math.round(g.delta)} 点増えます（+${cfg.cD}点までが目安）` };
   }
   // 速い方法: そのまま置ける／ぶつかるコマ1つを一番良い空きへ
+  // 同じコマ・同じ時間割なら、速い方法の結果は使い回す（プロパティの欄とマスの印で2回計算していた）
+  let _cmQuickCache = null;
   function cellQuickPlans(id) {
+    const c = _cmQuickCache; if (c && c.id === id && c.ver === _sugDataVer) return c.q;
+    const q = _cellQuickPlansCore(id); _cmQuickCache = { id, ver: _sugDataVer, q }; return q;
+  }
+  function _cellQuickPlansCore(id) {
     const E = createSugEngine(); for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true;
     const orig = {}; for (const x of E.ids) orig[x] = E.pos[x];
     const start = orig[id]; if (start >= 0) E.move(id, -1);
@@ -8647,7 +8666,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
           expanded++;
         }
         E.undoTo(root);
-        if (performance.now() - lastYield > 20) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); }
+        if (performance.now() - lastYield > UI_SLICE_MS) { await uiYield(); lastYield = performance.now(); }
       }
       if (performance.now() - t0 > budget) break;
       next.sort((a, b) => a.f - b.f);
@@ -8728,7 +8747,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const it = state.items[id];
     const origin = sugOriginOf(id); const backToOrigin = [];
     const sorted = []; let lastY = performance.now();
-    for (const r of res) { if (performance.now() - lastY > 20) { await new Promise(rr => setTimeout(rr, 0)); lastY = performance.now(); } if (opts.cancel && opts.cancel()) break; sorted.push((() => {
+    for (const r of res) { if (performance.now() - lastY > UI_SLICE_MS) { await uiYield(); lastY = performance.now(); } if (opts.cancel && opts.cancel()) break; sorted.push((() => {
       // 最後にもう一度、今までの判定（validatePlacement）で確かめる
       const backup = {}; for (const m of r.moves) backup[m.id] = state.placements[m.id];
       for (const m of r.moves) state.placements[m.id] = null;
@@ -8884,7 +8903,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     const E = createSugEngine(); for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true;
     const orig = {}; for (const x of E.ids) orig[x] = E.pos[x];
     const base = E.cost(); const startPos = orig[id];
-    let lastYield = performance.now(); const yieldUI = async () => { if (performance.now() - lastYield > 20) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); } };
+    let lastYield = performance.now(); const yieldUI = async () => { if (performance.now() - lastYield > UI_SLICE_MS) { await uiYield(); lastYield = performance.now(); } };
     const plans = new Map(); // 鍵 → { moves, g }
     const keyOf = (ms) => ms.map(m => m.id + '@' + m.day + m.period).sort().join(',');
     const add = (ms) => { if (!ms || !ms.length || !ms.some(m => m.id === id)) return; const k = keyOf(ms); if (!plans.has(k)) plans.set(k, ms); };
@@ -9715,8 +9734,8 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     if (panel) panel.classList.toggle('collapsed', !!state.ui.propOn && !state.ui.selectedId);
     // 在庫が左にある時、プロパティの欄は在庫の下に出す（時間割を横に押さない）。幅は在庫に合わせる
     try { const sp = document.getElementById('stock-panel'); const open = !!(panel && state.ui.propOn && state.ui.selectedId);
-      if (open && sp && !document.body.classList.contains('prop-docked')) panel.style.setProperty('--dockW', sp.offsetWidth + 'px');
-      document.body.classList.toggle('prop-docked', open); } catch (e) { }
+      if (open && sp && !document.querySelector('.edit-layout.prop-docked')) panel.style.setProperty('--dockW', sp.offsetWidth + 'px');
+      document.querySelector('.edit-layout')?.classList.toggle('prop-docked', open); } catch (e) { }
     if (!state.ui.propOn) { box.innerHTML = ''; return; }
     const id = state.ui.selectedId;
     if (!id) {
@@ -9767,8 +9786,9 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     $('#prop-lock').onclick = () => { if (plc) toggleLock(id); else flash('未配置'); };
     $('#prop-suggest').onclick = () => openPropSuggestions(id);
     // ◎○△✕ の数（マスの印・提案の画面と同じ計算結果を使う）
-    if (!(plc && plc.locked)) { try { sugSummaryFor(id).then(sum => { const el = document.getElementById('prop-marks'); if (!el || !sum || state.ui.selectedId !== id) return;
-      el.innerHTML = sum.counts.map((n, r) => `<span class="pm-cell pm-${r}"><b>${SUG_MARKS[r]}</b>${n}</span>`).join('') + `<span class="pm-note">マスの数</span>`; el.dataset.counts = sum.counts.join(','); }).catch(() => { }); } catch (e) { } }
+    // 数える計算は、選んだことが画面に出てから始める（クリックの反応を待たせない）
+    if (!(plc && plc.locked)) requestAnimationFrame(() => setTimeout(() => { if (state.ui.selectedId !== id || !state.items[id]) return; try { sugSummaryFor(id).then(sum => { const el = document.getElementById('prop-marks'); if (!el || !sum || state.ui.selectedId !== id) return;
+      el.innerHTML = sum.counts.map((n, r) => `<span class="pm-cell pm-${r}"><b>${SUG_MARKS[r]}</b>${n}</span>`).join('') + `<span class="pm-note">マスの数</span>`; el.dataset.counts = sum.counts.join(','); }).catch(() => { }); } catch (e) { } }, 0));
     $('#prop-reassign').onclick = () => openReassignDialog(id);
     $('#prop-stock').onclick = () => toStock(id);
   }
@@ -11122,7 +11142,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     invalidateIndex();
 
     for (const m of moves) {
-      doPlace(m.id, m.day, m.period, null);
+      doPlace(m.id, m.day, m.period, null, { force: false, silent: false, noRender: true }); // 1コマ置くたびに表を描き直さない（最後に1回）
       if (state.placements[m.id]) state.placements[m.id].locked = lockMap[m.id];
     }
 

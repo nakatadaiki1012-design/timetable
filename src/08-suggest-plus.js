@@ -112,7 +112,7 @@
     const E = createSugEngine(); for (const x of E.ids) if (isFixedSubjectItem(state.items[x])) E.locked[x] = true;
     const orig = {}; for (const x of E.ids) orig[x] = E.pos[x];
     const base = E.cost(); const startPos = orig[id];
-    let lastYield = performance.now(); const yieldUI = async () => { if (performance.now() - lastYield > 20) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); } };
+    let lastYield = performance.now(); const yieldUI = async () => { if (performance.now() - lastYield > UI_SLICE_MS) { await uiYield(); lastYield = performance.now(); } };
     const plans = new Map(); // 鍵 → { moves, g }
     const keyOf = (ms) => ms.map(m => m.id + '@' + m.day + m.period).sort().join(',');
     const add = (ms) => { if (!ms || !ms.length || !ms.some(m => m.id === id)) return; const k = keyOf(ms); if (!plans.has(k)) plans.set(k, ms); };
