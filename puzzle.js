@@ -36,15 +36,17 @@ function puzWithTempMoves(moves, fn) {
     seen.add(m.id); uniq.push(m);
   }
   const backup = {};
+  // 索引は作り直さず、動かしたコマの所だけ書き換える（戻す時は元の中身に戻す）
+  const tok = idxPatchBegin();
   for (const m of uniq) { backup[m.id] = state.placements[m.id]; state.placements[m.id] = null; }
   for (const m of uniq) {
     state.placements[m.id] = { day: m.day, period: m.period, locked: backup[m.id]?.locked || false };
+    idxPatchMove(tok, m.id, backup[m.id], state.placements[m.id]);
   }
-  invalidateIndex();
   try { return fn(); }
   finally {
     for (const id in backup) state.placements[id] = backup[id];
-    invalidateIndex();
+    idxPatchEnd(tok);
   }
 }
 
@@ -98,8 +100,9 @@ function puzEvalAll(moves) {
 function puzWithBaseAndRemoved(baseMovesArr, id, fn) {
   return puzWithTempMoves(baseMovesArr, () => {
     const bk = state.placements[id];
-    state.placements[id] = null; invalidateIndex();
-    try { return fn(); } finally { state.placements[id] = bk; invalidateIndex(); }
+    const tok = idxPatchBegin();
+    state.placements[id] = null; idxPatchMove(tok, id, bk, null);
+    try { return fn(); } finally { state.placements[id] = bk; idxPatchEnd(tok); }
   });
 }
 

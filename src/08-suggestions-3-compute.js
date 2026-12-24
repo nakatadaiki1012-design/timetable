@@ -306,7 +306,7 @@
     // 従来の探索は残りの短い時間で別案を足す役に回す。
     let fitRaw = [];
     try { if (typeof fitSuggestions === 'function') fitRaw = fitSuggestions(id, 500, {}); } catch (e) { console.error('提案計算エラー (収まり探索):', e); }
-    try { window.__PUZ_GLOBAL_DEADLINE = Date.now() + 300; if (typeof __puzMemo !== 'undefined') __puzMemo.clear(); } catch (e) { }
+    try { window.__PUZ_GLOBAL_DEADLINE = Date.now() + 120; /* 別案さがしに使う時間（以前は0.3秒。おすすめの一覧は別の探し方で作るので、ここは短くして画面を早く出す） */ if (typeof __puzMemo !== 'undefined') __puzMemo.clear(); } catch (e) { }
     const safeCompute = (fn, label) => {
       try {
         return fn() || [];
@@ -382,16 +382,16 @@
   function simulateMoves(moves) {
     const backup = {};
     for (const m of moves) { backup[m.id] = state.placements[m.id]; }
+    buildIndex(); const tok = idxPatchBegin(); // 索引は作り直さず、動かす所だけ書き換える（戻す時は元の中身に戻す）
     try {
       // remove
       for (const m of moves) { state.placements[m.id] = null; }
-      // apply
-      for (const m of moves) {
-        state.placements[m.id] = { day: m.day, period: m.period, locked: backup[m.id]?.locked || false };
+      // apply（同じコマが2回出てきたら、後の方を使う）
+      const last = {}; for (const m of moves) last[m.id] = m;
+      for (const id in last) { const m = last[id];
+        state.placements[id] = { day: m.day, period: m.period, locked: backup[id]?.locked || false };
+        idxPatchMove(tok, id, backup[id], state.placements[id]);
       }
-      invalidateIndex();
-      // warm cache
-      buildIndex();
       // validate all
       const errors = [];
       for (const m of moves) {
@@ -401,7 +401,7 @@
       return { ok: errors.length === 0, errors };
     } finally {
       for (const k in backup) { state.placements[k] = backup[k]; }
-      invalidateIndex();
+      idxPatchEnd(tok);
     }
   }
 

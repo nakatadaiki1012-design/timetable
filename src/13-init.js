@@ -990,7 +990,7 @@
       window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.planEvict = planEvict; window.parseAvailSheet = parseAvailSheet; window.fixedSubjectList = fixedSubjectList; window.applyFixedTime = applyFixedTime; window.exportExcelTemplate = exportExcelTemplate; window.importExcelFile = importExcelFile; window.XL_COLS = XL_COLS; window.openBlockPlacer = openBlockPlacer; window.reflectRawToItems = reflectRawToItems; window.detectBlockGroups = detectBlockGroups; window.applyAvailSheet = applyAvailSheet; window.renderTeacherSettings = renderTeacherSettings; window.leftoverReasons = leftoverReasons; window.showLeftoverReasons = showLeftoverReasons; window.jisenRule = jisenRule; window.evictSlots = evictSlots; window.evictTargets = evictTargets; window.openEvictDialog = openEvictDialog; window.buildMochiWorkbook = buildMochiWorkbook; window.parseMochiWorkbook = parseMochiWorkbook; window.mochiImportPlan = mochiImportPlan; window.mochiEntries = mochiEntries; window.parseMochiRequests = parseMochiRequests; window.mochiRequestPlan = mochiRequestPlan; window.applyMochiRequests = applyMochiRequests; window.mochiWishHits = mochiWishHits; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;
-      window.invalidateIndex = invalidateIndex;
+      window.invalidateIndex = invalidateIndex; window.buildIndex = buildIndex;
       // 別IIFE（AI提案/問題分析）が素の識別子で参照する第1IIFEヘルパを公開し、
       // グローバル解決で未定義参照クラッシュを防ぐ
       Object.assign(window, {

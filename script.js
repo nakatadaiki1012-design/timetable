@@ -3068,6 +3068,38 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   let __idxCache = null;
   function invalidateIndex() { __idxCache = null; _jisenCache = null; }
 
+  /* 「試しに動かして調べ、元に戻す」時の索引の扱い（提案の画面を開く時などに何十回も行う）。
+     以前は試すたび・戻すたびに索引を全部作り直していた。動かしたコマの所だけ書き換え、戻す時は書き換えた所を元の中身に戻す。
+     使い方: const tok = idxPatchBegin(); → 置き場所を変えるたびに idxPatchMove(tok, id, 前, 後) → 終わったら（置き場所を戻してから）idxPatchEnd(tok) */
+  function idxPatchBegin() { return { idx: __idxCache, saved: new Map() }; }
+  function _idxCell(tok, group, key, day, p, id, add) {
+    const g = tok.idx[group]; let byDay = g[key]; if (!byDay) { if (!add) return; byDay = g[key] = {}; }
+    let cells = byDay[day]; if (!cells) { if (!add) return; cells = byDay[day] = {}; }
+    const sk = group + '\u0001' + key + '\u0001' + day + '\u0001' + p;
+    if (!tok.saved.has(sk)) tok.saved.set(sk, [cells, p, cells[p] ? cells[p].slice() : undefined]);
+    if (add) { (cells[p] ??= []).push(id); }
+    else if (cells[p]) { const a = cells[p].filter(x => x !== id); if (a.length) cells[p] = a; else delete cells[p]; }
+  }
+  function idxPatchMove(tok, id, oldPlc, newPlc) {
+    _jisenCache = null;
+    if (!tok || !tok.idx || __idxCache !== tok.idx) { __idxCache = null; if (tok) tok.broken = true; return; } // 途中で作り直されていたら、いつもの方法に任せる
+    const it = state.items[id]; if (!it) return;
+    for (const [plc, add] of [[oldPlc, false], [newPlc, true]]) {
+      if (!plc || !plc.day) continue;
+      for (let dp = 0; dp < it.span; dp++) { const p = plc.period + dp;
+        for (const tea of (it.teas.length ? it.teas : ['(未)'])) _idxCell(tok, 'tea', tea, plc.day, p, id, add);
+        for (const c of it.cls) _idxCell(tok, 'cls', c, plc.day, p, id, add);
+        for (const r of ((it.rooms?.length) ? it.rooms : ['(未)'])) _idxCell(tok, 'room', r, plc.day, p, id, add);
+      }
+    }
+  }
+  function idxPatchEnd(tok) {
+    _jisenCache = null;
+    if (!tok || !tok.idx) { __idxCache = null; return; }
+    for (const [cells, p, orig] of tok.saved.values()) { if (orig === undefined) delete cells[p]; else cells[p] = orig; }
+    __idxCache = tok.idx; // 置き場所は元に戻っているので、元の索引がそのまま使える
+  }
+  try { window.idxPatchBegin = idxPatchBegin; window.idxPatchMove = idxPatchMove; window.idxPatchEnd = idxPatchEnd; } catch (e) { }
   const _lastSeenPlace = {};
   function buildIndex() {
     if (__idxCache) return __idxCache;
@@ -11049,7 +11081,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
     // 従来の探索は残りの短い時間で別案を足す役に回す。
     let fitRaw = [];
     try { if (typeof fitSuggestions === 'function') fitRaw = fitSuggestions(id, 500, {}); } catch (e) { console.error('提案計算エラー (収まり探索):', e); }
-    try { window.__PUZ_GLOBAL_DEADLINE = Date.now() + 300; if (typeof __puzMemo !== 'undefined') __puzMemo.clear(); } catch (e) { }
+    try { window.__PUZ_GLOBAL_DEADLINE = Date.now() + 120; /* 別案さがしに使う時間（以前は0.3秒。おすすめの一覧は別の探し方で作るので、ここは短くして画面を早く出す） */ if (typeof __puzMemo !== 'undefined') __puzMemo.clear(); } catch (e) { }
     const safeCompute = (fn, label) => {
       try {
         return fn() || [];
@@ -11125,16 +11157,16 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
   function simulateMoves(moves) {
     const backup = {};
     for (const m of moves) { backup[m.id] = state.placements[m.id]; }
+    buildIndex(); const tok = idxPatchBegin(); // 索引は作り直さず、動かす所だけ書き換える（戻す時は元の中身に戻す）
     try {
       // remove
       for (const m of moves) { state.placements[m.id] = null; }
-      // apply
-      for (const m of moves) {
-        state.placements[m.id] = { day: m.day, period: m.period, locked: backup[m.id]?.locked || false };
+      // apply（同じコマが2回出てきたら、後の方を使う）
+      const last = {}; for (const m of moves) last[m.id] = m;
+      for (const id in last) { const m = last[id];
+        state.placements[id] = { day: m.day, period: m.period, locked: backup[id]?.locked || false };
+        idxPatchMove(tok, id, backup[id], state.placements[id]);
       }
-      invalidateIndex();
-      // warm cache
-      buildIndex();
       // validate all
       const errors = [];
       for (const m of moves) {
@@ -11144,7 +11176,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       return { ok: errors.length === 0, errors };
     } finally {
       for (const k in backup) { state.placements[k] = backup[k]; }
-      invalidateIndex();
+      idxPatchEnd(tok);
     }
   }
 
@@ -19002,7 +19034,7 @@ var calculatePlacementDifficulty = (typeof calculatePlacementDifficulty === 'fun
       window.ideRewritePlacements = ideRewritePlacements; window.fitSmgGrids = fitSmgGrids; window.planEvict = planEvict; window.parseAvailSheet = parseAvailSheet; window.fixedSubjectList = fixedSubjectList; window.applyFixedTime = applyFixedTime; window.exportExcelTemplate = exportExcelTemplate; window.importExcelFile = importExcelFile; window.XL_COLS = XL_COLS; window.openBlockPlacer = openBlockPlacer; window.reflectRawToItems = reflectRawToItems; window.detectBlockGroups = detectBlockGroups; window.applyAvailSheet = applyAvailSheet; window.renderTeacherSettings = renderTeacherSettings; window.leftoverReasons = leftoverReasons; window.showLeftoverReasons = showLeftoverReasons; window.jisenRule = jisenRule; window.evictSlots = evictSlots; window.evictTargets = evictTargets; window.openEvictDialog = openEvictDialog; window.buildMochiWorkbook = buildMochiWorkbook; window.parseMochiWorkbook = parseMochiWorkbook; window.mochiImportPlan = mochiImportPlan; window.mochiEntries = mochiEntries; window.parseMochiRequests = parseMochiRequests; window.mochiRequestPlan = mochiRequestPlan; window.applyMochiRequests = applyMochiRequests; window.mochiWishHits = mochiWishHits; window.drawSmgArrows = drawSmgArrows; window.ideSourceGet = ideSourceGet; window.parseIdeaNativeIde = _parseIdeaNativeIde;
       window.fitsUnderEvent = fitsUnderEvent; window.eventAt = eventAt;
       window.countForbid = countForbid;
-      window.invalidateIndex = invalidateIndex;
+      window.invalidateIndex = invalidateIndex; window.buildIndex = buildIndex;
       // 別IIFE（AI提案/問題分析）が素の識別子で参照する第1IIFEヘルパを公開し、
       // グローバル解決で未定義参照クラッシュを防ぐ
       Object.assign(window, {
